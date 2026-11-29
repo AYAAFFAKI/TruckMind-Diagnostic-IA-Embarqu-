@@ -4,8 +4,8 @@ __pycache__/
 main/data/
 main/knowledge/*.db
 uploads/
-test/data/
-test/knowledge/*.db
+experiments/data/
+experiments/knowledge/*.db
 main/logs/*.log
 main/logs/*.txt
 main/logs/*.csv
