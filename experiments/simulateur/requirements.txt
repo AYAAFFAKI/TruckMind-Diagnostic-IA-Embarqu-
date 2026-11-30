@@ -1,7 +1,0 @@
-fastapi
-uvicorn
-pyyaml
-pandas
-langchain-groq
-jupyter
-python-dotenv
