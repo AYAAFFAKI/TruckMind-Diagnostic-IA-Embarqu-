@@ -1,0 +1,422 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# rules.yaml — Règles métier de TruckMind (les règles sont des DONNÉES, pas du code)
+#
+# Champs :
+#   famille          : regroupe les règles d'un même sujet (dédoublonnage : 1 alerte ouverte par famille)
+#   gravite          : ordre dans la famille ; une règle plus grave que l'actuelle = ESCALADE
+#   condition        : expression évaluée à chaque step (30 s). Variables : voir rules_engine._contexte
+#                      Fonction disponible : pente(capteur, n) = variation moyenne par step sur n lectures
+#   duree_steps      : la condition doit être vraie N steps consécutifs avant d'ouvrir l'alerte
+#   resolution_steps : et fausse N steps consécutifs avant de la lever (défaut 3)
+#   canaux           : dashboard | email   (l'appel est piloté par appel_apres_min)
+#   appel_apres_min  : 0 = appel immédiat ; N = appel si non acquittée après N min ; absent = jamais
+#   appel_si         : condition supplémentaire pour autoriser l'appel
+#   impact           : fonction de impact.py qui chiffre l'effet logistique / financier
+#
+# Seuils moteur/pneus/batterie = table SQLite `thresholds`. Seuils freins (°C) et cargaison
+# [PLACEHOLDER] : à confirmer avec le manuel Volvo / le cahier des charges.
+# ═══════════════════════════════════════════════════════════════════════════
+regles:
+
+  # ───────────── MOTEUR : température ─────────────
+  - id: R-TEMP-01
+    nom: Montée rapide de la température moteur
+    famille: temperature_moteur
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "pente('temperature_moteur', 5) > 1.2 and temperature_moteur > 92"
+    duree_steps: 2
+    capteur: temperature_moteur
+    valeur: temperature_moteur
+    unite: "°C"
+    seuil: "hausse moyenne supérieure à 1,2 °C par 30 s (sur 2 min) avec température > 92 °C"
+    description: "La température moteur augmente anormalement vite : possible défaut du circuit de refroidissement."
+    action: "Réduire la charge moteur, planifier un arrêt sécurisé et contrôler le niveau de liquide de refroidissement."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+    impact: moteur
+
+  - id: R-TEMP-02
+    nom: Température moteur élevée
+    famille: temperature_moteur
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 2
+    condition: "temperature_moteur >= 100"
+    capteur: temperature_moteur
+    valeur: temperature_moteur
+    unite: "°C"
+    seuil: "≥ 100 °C"
+    description: "Température moteur au-dessus du seuil d'avertissement."
+    action: "Ralentir et surveiller ; préparer un arrêt si la hausse continue."
+    destinataires: [maintenance]
+    canaux: [dashboard]
+    impact: moteur
+
+  - id: R-TEMP-03
+    nom: Surchauffe moteur critique
+    famille: temperature_moteur
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 3
+    condition: "temperature_moteur >= 110"
+    capteur: temperature_moteur
+    valeur: temperature_moteur
+    unite: "°C"
+    seuil: "≥ 110 °C"
+    description: "Surchauffe moteur critique : risque de dommages mécaniques."
+    action: "Arrêter le camion dès que possible en zone sûre, couper le moteur après refroidissement au ralenti et contacter la maintenance."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    impact: moteur
+
+  - id: R-TEMP-04
+    nom: Surchauffe moteur extrême
+    famille: temperature_moteur
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 4
+    condition: "temperature_moteur >= 120"
+    capteur: temperature_moteur
+    valeur: temperature_moteur
+    unite: "°C"
+    seuil: "≥ 120 °C"
+    description: "Température moteur extrême : risque imminent de casse moteur."
+    action: "Arrêt immédiat du camion en zone sûre et intervention de la maintenance."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 0
+    impact: moteur
+
+  # ───────────── FREINS ─────────────
+  - id: R-FREIN-01
+    nom: Échauffement des freins
+    famille: freins
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "temperature_freins >= 300"
+    capteur: temperature_freins
+    valeur: temperature_freins
+    unite: "°C"
+    seuil: "≥ 300 °C"
+    description: "Les freins chauffent fortement, typiquement lors d'une descente prolongée avec forte charge."
+    action: "Utiliser le frein moteur, réduire la vitesse et éviter le freinage continu."
+    destinataires: [maintenance]
+    canaux: [dashboard]
+    impact: freins
+
+  - id: R-FREIN-02
+    nom: Risque de perte de freinage (fading)
+    famille: freins
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "temperature_freins >= 400"
+    capteur: temperature_freins
+    valeur: temperature_freins
+    unite: "°C"
+    seuil: "≥ 400 °C"
+    description: "Température de freins critique : l'efficacité de freinage peut chuter brutalement."
+    action: "Arrêter le camion en zone sûre immédiatement et laisser refroidir les freins ; ne pas poursuivre la descente."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 0
+    impact: freins
+
+  # ───────────── PNEUS ─────────────
+  - id: R-PNEU-01
+    nom: Perte de pression progressive
+    famille: pneus
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "pente('pression_pneus', 3) < -2.0 and pression_pneus < 105"
+    duree_steps: 2
+    capteur: pression_pneus
+    valeur: pression_pneus
+    unite: "PSI"
+    seuil: "baisse supérieure à 2 PSI par 30 s avec pression < 105 PSI"
+    description: "La pression des pneus chute régulièrement : crevaison lente probable."
+    action: "Réduire la vitesse et rejoindre une zone sûre pour inspecter les pneus."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+    impact: pneu
+
+  - id: R-PNEU-02
+    nom: Pression pneus basse
+    famille: pneus
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 2
+    condition: "pression_pneus < 90"
+    capteur: pression_pneus
+    valeur: pression_pneus
+    unite: "PSI"
+    seuil: "< 90 PSI"
+    description: "Pression des pneus sous le seuil d'avertissement."
+    action: "Contrôler et regonfler / réparer dès que possible."
+    destinataires: [maintenance]
+    canaux: [dashboard]
+    impact: pneu
+
+  - id: R-PNEU-03
+    nom: Pression pneus critique
+    famille: pneus
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 3
+    condition: "pression_pneus < 75"
+    capteur: pression_pneus
+    valeur: pression_pneus
+    unite: "PSI"
+    seuil: "< 75 PSI"
+    description: "Pression critique : risque d'éclatement du pneu."
+    action: "Arrêter le camion en zone sûre et inspecter le pneu avant de repartir."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    impact: pneu
+
+  - id: R-PNEU-04
+    nom: Éclatement de pneu probable
+    famille: pneus
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 4
+    condition: "pression_pneus < 50"
+    capteur: pression_pneus
+    valeur: pression_pneus
+    unite: "PSI"
+    seuil: "< 50 PSI"
+    description: "Pression quasi nulle : le pneu est probablement éclaté ou dégonflé."
+    action: "Immobiliser le camion en sécurité, signaler le véhicule et envoyer un dépannage."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 0
+    impact: pneu
+
+  # ───────────── BATTERIE ─────────────
+  - id: R-BATT-01
+    nom: Batterie faible
+    famille: batterie
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "etat_batterie < 30"
+    capteur: etat_batterie
+    valeur: etat_batterie
+    unite: "%"
+    seuil: "< 30 %"
+    description: "Niveau de batterie sous le seuil d'avertissement."
+    action: "Vérifier l'alternateur et limiter les consommateurs électriques."
+    destinataires: [maintenance]
+    canaux: [dashboard]
+    impact: batterie
+
+  - id: R-BATT-02
+    nom: Batterie critique
+    famille: batterie
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "etat_batterie < 15"
+    capteur: etat_batterie
+    valeur: etat_batterie
+    unite: "%"
+    seuil: "< 15 %"
+    description: "Batterie critique : risque de panne de démarrage et d'arrêt des équipements embarqués."
+    action: "Ne pas couper le moteur, vérifier l'alternateur et envoyer un dépannage."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    appel_si: "type_cargaison == 'refrigeree'"
+    impact: batterie
+
+  # ───────────── CHAÎNE DU FROID ─────────────
+  - id: R-FROID-01
+    nom: Température de cargaison hors plage
+    famille: chaine_froid
+    domaine: logistique
+    niveau: WARNING
+    gravite: 1
+    condition: "type_cargaison == 'refrigeree' and temperature_cargaison > temp_cargaison_max_c"
+    duree_steps: 2
+    capteur: temperature_cargaison
+    valeur: temperature_cargaison
+    unite: "°C"
+    seuil: "> température maximale de la cargaison"
+    description: "La cargaison réfrigérée dépasse la température maximale autorisée."
+    action: "Vérifier le groupe frigorifique et prévoir un transfert de la cargaison si le défaut persiste."
+    destinataires: [logistique]
+    canaux: [dashboard, email]
+    impact: froid
+
+  - id: R-FROID-02
+    nom: Rupture de la chaîne du froid
+    famille: chaine_froid
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "type_cargaison == 'refrigeree' and temperature_cargaison > temp_cargaison_max_c + 3"
+    capteur: temperature_cargaison
+    valeur: temperature_cargaison
+    unite: "°C"
+    seuil: "> température maximale + 3 °C"
+    description: "Rupture probable de la chaîne du froid : la marchandise est menacée."
+    action: "Dépêcher un véhicule frigorifique de remplacement ou un dépannage du groupe froid et prévenir le client."
+    destinataires: [logistique, finance]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    impact: froid
+
+  # ───────────── LOGISTIQUE : délai de livraison ─────────────
+  - id: R-LIV-01
+    nom: Marge de livraison réduite
+    famille: livraison
+    domaine: logistique
+    niveau: WARNING
+    gravite: 1
+    condition: "marge_livraison_min < 8"
+    duree_steps: 2
+    capteur: marge_livraison_min
+    valeur: marge_livraison_min
+    unite: "min"
+    seuil: "marge < 8 min avant l'heure limite"
+    description: "L'heure d'arrivée estimée se rapproche dangereusement de l'heure limite de livraison."
+    action: "Évaluer un itinéraire alternatif et prévenir le client d'un risque de retard."
+    destinataires: [logistique]
+    canaux: [dashboard, email]
+    impact: retard_livraison
+
+  - id: R-LIV-02
+    nom: Retard de livraison prévu
+    famille: livraison
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "marge_livraison_min < 0"
+    capteur: marge_livraison_min
+    valeur: marge_livraison_min
+    unite: "min"
+    seuil: "arrivée estimée après l'heure limite"
+    description: "L'arrivée est prévue après l'heure limite fixée par le client."
+    action: "Prévenir le client, renégocier la fenêtre de livraison ou affecter un renfort."
+    destinataires: [logistique, finance]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    appel_si: "client_strategique"
+    impact: retard_livraison
+
+  # ───────────── CHARGE / RÉGLEMENTATION ─────────────
+  - id: R-SURC-01
+    nom: Charge supérieure à la capacité déclarée
+    famille: surcharge
+    domaine: logistique
+    niveau: WARNING
+    gravite: 1
+    condition: "charge_t > charge_max_t"
+    capteur: charge_t
+    valeur: charge_t
+    unite: "t"
+    seuil: "> capacité déclarée du camion"
+    description: "La charge dépasse la capacité déclarée du véhicule."
+    action: "Vérifier le chargement avant de poursuivre."
+    destinataires: [logistique]
+    canaux: [dashboard]
+    impact: surcharge
+
+  - id: R-SURC-02
+    nom: Surcharge au-delà de la limite légale
+    famille: surcharge
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "charge_t > limite_legale_t"
+    capteur: charge_t
+    valeur: charge_t
+    unite: "t"
+    seuil: "> limite légale"
+    description: "La charge dépasse le plafond réglementaire : risque d'amende, d'immobilisation et d'usure accélérée."
+    action: "Délester l'excédent avant tout contrôle routier et éviter les postes de pesage en l'état."
+    destinataires: [logistique, finance]
+    canaux: [dashboard, email]
+    impact: surcharge
+
+  # ───────────── CARBURANT ─────────────
+  - id: R-CARB-01
+    nom: Perte de carburant anormale
+    famille: carburant
+    domaine: finance
+    niveau: WARNING
+    gravite: 1
+    condition: "ecart_carburant_l > 6"
+    duree_steps: 2
+    capteur: ecart_carburant_l
+    valeur: ecart_carburant_l
+    unite: "L"
+    seuil: "> 6 L de perte inexpliquée sur 3 min"
+    description: "Le niveau du réservoir baisse plus vite que la consommation attendue."
+    action: "Inspecter le circuit de carburant et le réservoir à la prochaine halte."
+    destinataires: [finance, maintenance]
+    canaux: [dashboard, email]
+    impact: carburant
+
+  - id: R-CARB-02
+    nom: Fuite ou vol de carburant probable
+    famille: carburant
+    domaine: finance
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "ecart_carburant_l > 14"
+    capteur: ecart_carburant_l
+    valeur: ecart_carburant_l
+    unite: "L"
+    seuil: "> 14 L de perte inexpliquée sur 3 min"
+    description: "Perte de carburant importante : fuite (risque d'incendie) ou siphonnage."
+    action: "Arrêter le camion en sécurité, inspecter le réservoir et les conduites, et signaler un éventuel vol."
+    destinataires: [finance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+    impact: carburant
+
+  # ───────────── SÉCURITÉ / ITINÉRAIRE ─────────────
+  - id: R-SEC-01
+    nom: Écart d'itinéraire
+    famille: securite
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 1
+    condition: "ecart_trajet_km > 2.0"
+    duree_steps: 2
+    capteur: ecart_trajet_km
+    valeur: ecart_trajet_km
+    unite: "km"
+    seuil: "> 2 km d'écart avec l'itinéraire prévu"
+    description: "Le camion s'écarte de l'itinéraire prévu sans autorisation connue."
+    action: "Contacter immédiatement le chauffeur et vérifier la situation avant toute autre action."
+    destinataires: [logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 0
+    appel_si: "valeur_marchandise_mad >= 100000"
+    impact: securite
+
+  - id: R-SEC-02
+    nom: Arrêt prolongé hors zone de repos
+    famille: securite
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "vitesse < 2 and zone == 'route'"
+    duree_steps: 10
+    capteur: vitesse
+    valeur: vitesse
+    unite: "km/h"
+    seuil: "arrêt supérieur à 5 min hors zone de repos"
+    description: "Le camion est immobile depuis plus de 5 minutes hors zone de repos."
+    action: "Joindre le chauffeur ; en l'absence de réponse, déclencher la procédure de sécurité."
+    destinataires: [logistique]
+    canaux: [dashboard, email]
+    impact: securite
