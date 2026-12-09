@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pyyaml
+python-dotenv
+groq
+pandas
+jupyter
+mlflow

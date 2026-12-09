@@ -45,7 +45,7 @@ RÈGLES STRICTES
 2. 45 mots maximum (environ 15 secondes de parole). Phrases courtes.
 3. Le texte est LU À VOIX HAUTE : aucun symbole ni abréviation. Écris "degrés Celsius" (pas °C), "pour cent" (pas %), "dirhams" (pas MAD), "kilomètres par heure", "PSI", "litres". Les nombres en chiffres, arrondis à l'unité.
 4. Structure : (a) "Alerte critique" + camion_parle ; (b) ce qui se passe, avec la valeur ; (c) UNE seule action immédiate ; (d) termine EXACTEMENT par : "Appuyez sur 1 pour confirmer la prise en charge."
-5. Si evenement = APPEL_ESCALADE, précise que l'alerte envoyée par e-mail n'est pas prise en charge depuis alerte_initiale_il_y_a_min minutes.
+5. Si evenement = APPEL_ESCALADE, précise que l'alerte envoyée par e-mail n'est pas prise en charge depuis alerte_initiale_il_y_a_min minutes. Si tentative_appel vaut 2 ou plus, dis qu'un premier appel est resté sans prise en charge et que cet appel s'adresse au contact suivant.
 6. Ne cite un montant que s'il est essentiel (marchandise exposée, perte). Un seul montant maximum.
 
 FORMAT : uniquement le texte à lire. Pas de guillemets, pas de titre, pas de JSON."""
@@ -56,19 +56,19 @@ def llm_disponible() -> bool:
     return bool(os.getenv("GROQ_API_KEY"))
 
 
-def appeler_llm(systeme: str, utilisateur: str, temperature=0.2, max_tokens=900) -> str:
+def appeler_llm(systeme: str, utilisateur: str, temperature=0.2, max_tokens=900, modele=None) -> str:
     cle = os.getenv("GROQ_API_KEY")
     if not cle:
         raise RuntimeError("GROQ_API_KEY absente")
     utilisateur = utilisateur + "\n\n/no_think"          # Qwen3 : pas de raisonnement dans la sortie
     try:
         from langchain_groq import ChatGroq
-        llm = ChatGroq(model=MODELE, temperature=temperature, max_tokens=max_tokens, api_key=cle)
+        llm = ChatGroq(model=modele or MODELE, temperature=temperature, max_tokens=max_tokens, api_key=cle)
         texte = llm.invoke([("system", systeme), ("human", utilisateur)]).content
     except ImportError:
         from groq import Groq
         rep = Groq(api_key=cle).chat.completions.create(
-            model=MODELE, temperature=temperature, max_tokens=max_tokens,
+            model=modele or MODELE, temperature=temperature, max_tokens=max_tokens,
             messages=[{"role": "system", "content": systeme}, {"role": "user", "content": utilisateur}])
         texte = rep.choices[0].message.content
     return re.sub(r"<think>.*?</think>", "", texte, flags=re.S).strip()
@@ -94,7 +94,7 @@ def alerte_pour_llm(a: dict) -> dict:
             "type_cargaison": c.get("type_cargaison"),
         },
     }
-    for k in ("alerte_initiale_il_y_a_min", "duree_alerte_min", "niveau_max_atteint"):
+    for k in ("alerte_initiale_il_y_a_min", "duree_alerte_min", "niveau_max_atteint", "tentative_appel"):
         if k in a:
             d[k] = a[k]
     if a.get("impact"):
@@ -137,15 +137,19 @@ def _gabarit_email(a):
 
 def _gabarit_appel(a):
     t = f"Alerte critique, {a['camion'].replace('_', ' ')}. {a['regle_nom']} : {a['valeur_mesuree']} {a['unite']}. "
+    if a.get("evenement") == "APPEL_ESCALADE":
+        t += f"L'alerte envoyée par e-mail n'est pas prise en charge depuis {round(a.get('alerte_initiale_il_y_a_min', 0))} minutes. "
+        if a.get("tentative_appel", 1) >= 2:
+            t += "Un premier appel est resté sans prise en charge, cet appel s'adresse au contact suivant. "
     t += a["action_recommandee"].split(";")[0].rstrip(".") + ". Appuyez sur 1 pour confirmer la prise en charge."
     return t
 
 
 # ───────────────────────── Fonctions publiques ─────────────────────────
-def generer_email(alerte: dict, utiliser_llm=True) -> dict:
+def generer_email(alerte: dict, utiliser_llm=True, modele=None, systeme=None) -> dict:
     """→ {"objet", "corps", "source": "llm" | "gabarit", "brut": texte brut du LLM}"""
     if utiliser_llm and llm_disponible():
-        brut = appeler_llm(SYSTEME_EMAIL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1))
+        brut = appeler_llm(systeme or SYSTEME_EMAIL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), modele=modele)
         j = _json_depuis_texte(brut)
         if j and "objet" in j and "corps" in j:
             return {"objet": j["objet"], "corps": j["corps"], "source": "llm", "brut": brut}
@@ -154,10 +158,10 @@ def generer_email(alerte: dict, utiliser_llm=True) -> dict:
     return {**g, "source": "gabarit", "brut": ""}
 
 
-def generer_appel(alerte: dict, utiliser_llm=True) -> dict:
+def generer_appel(alerte: dict, utiliser_llm=True, modele=None, systeme=None) -> dict:
     """→ {"script", "source", "brut"}"""
     if utiliser_llm and llm_disponible():
-        brut = appeler_llm(SYSTEME_APPEL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), max_tokens=300)
+        brut = appeler_llm(systeme or SYSTEME_APPEL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), max_tokens=300, modele=modele)
         return {"script": brut.strip().strip('"'), "source": "llm", "brut": brut}
     return {"script": _gabarit_appel(alerte), "source": "gabarit", "brut": ""}
 

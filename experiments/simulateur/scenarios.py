@@ -154,3 +154,12 @@ SCENARIOS = {
         "attendu_regles": ["R-BATT-01", "R-BATT-02", "R-FROID-01", "R-FROID-02"],
     },
 }
+
+
+# ───────────────────────── Catalogue étendu (généré) ─────────────────────────
+# Les 8 scénarios ci-dessus restent inchangés (reproductibilité). Le catalogue paramétrique en ajoute ~50 :
+# balayage de chaque seuil du cahier des charges + scénarios narratifs. Voir catalogue.py.
+from catalogue import completer_historiques, generer_catalogue  # noqa: E402
+
+completer_historiques(SCENARIOS)
+SCENARIOS.update(generer_catalogue())

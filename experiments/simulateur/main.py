@@ -175,7 +175,7 @@ async def lancer_scenario(nom: str):
 async def ground_truth():
     """Vérité terrain (pour l'évaluation uniquement — jamais utilisée par le moteur de règles)."""
     return {"scenarios": sim.scenario_log,
-            "attendu": {k: v["attendu_regles"] for k, v in SCENARIOS.items()}}
+            "attendu": {k: v.get("attendu", v.get("attendu_regles", [])) for k, v in SCENARIOS.items()}}
 
 
 # ───────────── Alertes ─────────────

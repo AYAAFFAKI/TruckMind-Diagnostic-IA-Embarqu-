@@ -1,0 +1,193 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# decisions.yaml — Couche de DÉCISION de TruckMind (les règles sont des DONNÉES, pas du code)
+#
+# Deux couches distinctes :
+#   rules.yaml      → « Y a-t-il un incident ? »  (détection, à partir des capteurs)
+#   decisions.yaml  → « Que fait-on ? »            (choix de l'action, à partir de l'événement, de la qualité du
+#                                                    texte, du temps, de la mémoire et de l'état des réponses)
+#
+# Les règles de décision ne lisent JAMAIS le nom du scénario : uniquement les « features » ci-dessous.
+#
+# FEATURES utilisables dans `quand` (calculées par decision.py) :
+#   évènement   : evenement (OUVERTURE|ESCALADE|APPEL_ESCALADE|RESOLU), niveau, niveau_max, famille, domaine,
+#                 tentative (n° d'appel d'une relance), appel_immediat, appel_differe, appel_differe_min, email_prevu
+#   qualité     : urgence, clarte, pertinence, fiabilite, qualite (tous entre 0 et 1), confirmation (0..1)
+#   temps       : attente_steps (steps déjà attendus), max_attente_steps, depuis_dernier_email_min,
+#                 depuis_dernier_appel_min, depuis_derniere_action_min, relance_appel_min
+#   mémoire     : nb_emails, nb_appels, reponse_recue, email_deja_envoye, niveau_dernier_email, disparue, remplacee
+#   contexte    : nb_critiques_actifs, nb_evenements_simultanes, client_strategique, marge_livraison_min
+#   seuils      : seuil_fiabilite, seuil_qualite_envoi, anti_repetition_min (lus dans la section `seuils`)
+#
+# ACTIONS possibles : EMAIL | CALL | EMAIL_THEN_CALL | CALL_THEN_EMAIL | RETRY_CALL | WAIT | NO_ACTION
+# ═══════════════════════════════════════════════════════════════════════════
+version: "1.0"
+
+# ───────────── 5 niveaux de PRIORITÉ (1 = la plus haute) ─────────────
+priorites:
+  1: "Arrêt du suivi : une réponse est arrivée ou l'alerte a disparu (annule tout le reste)"
+  2: "Urgence vitale : appel immédiat, appel différé arrivé à échéance, relance d'appel"
+  3: "Critique non vital ou anti-doublon : e-mail (avec appel différé éventuel) ; refus de répéter une action déjà faite"
+  4: "Avertissement : e-mail si l'information est fiable, sinon attente de confirmation (WAIT)"
+  5: "Informatif : résolution, tableau de bord seul ; sert aussi de filet de sécurité"
+
+# ───────────── Résolution des conflits (quand plusieurs règles s'appliquent) ─────────────
+# 1) la priorité la plus haute (nombre le plus petit) gagne ;
+# 2) à priorité égale : la règle la plus SPÉCIFIQUE gagne (plus de conditions reliées par « and ») ;
+# 3) à spécificité égale : l'identifiant le plus petit dans l'ordre alphabétique gagne.
+# L'ordre des règles dans ce fichier n'a AUCUN effet.
+departage: [priorite, specificite, identifiant]
+
+# Si aucune règle ne s'applique : action par défaut, enregistrée avec la raison « aucune_regle ».
+sans_regle:
+  action: NO_ACTION
+  raison: "aucune_regle : aucune règle de décision ne correspond à cet évènement"
+
+# ───────────── Qualité du TEXTE généré (valeurs initiales, à ajuster) ─────────────
+# Chaque dimension vaut 0..1 et se calcule PAR LE CODE (pas par un LLM) à partir du texte et du JSON de l'alerte :
+#   urgence    : le texte exprime-t-il le niveau, l'action et la bonne urgence ? (fraction de marqueurs requis présents)
+#   clarte     : format respecté et informations essentielles présentes (fraction de contrôles réussis)
+#   pertinence : camion, règle/capteur et angle du destinataire (maintenance / logistique / finance) présents
+#   fiabilite  : 50 % ancrage du texte dans le JSON (aucun chiffre inventé) + 50 % confirmation du capteur
+qualite:
+  poids: {urgence: 0.30, clarte: 0.25, pertinence: 0.20, fiabilite: 0.25}
+  poids_fiabilite: {ancrage: 0.5, confirmation: 0.5}
+  confirmation_steps: 3        # nombre de lectures consécutives qui rend une source « confirmée » (3 × 30 s)
+  seuil_regeneration: 0.70     # texte LLM en dessous → on régénère
+  max_regenerations: 1         # puis on retombe sur le gabarit déterministe
+
+seuils:
+  seuil_fiabilite: 0.90        # en dessous : source pas encore confirmée (→ WAIT pour un WARNING) ; 0.90 = 3 lectures consécutives
+  seuil_qualite_envoi: 0.60    # en dessous : le texte n'est pas assez bon pour un WARNING (→ WAIT)
+  anti_repetition_min: 10      # pas de 2e e-mail du même niveau pour la même alerte avant N minutes
+
+# ───────────── Temps et attente ─────────────
+temps:
+  max_attente_steps: 4         # un WARNING non confirmé est abandonné après 4 steps (2 min simulées)
+  max_attente_contrainte_steps: 4   # une action différée par une contrainte est exécutée de toute façon au bout de N steps
+
+# ───────────── Contraintes entre actions (anti-conflit) ─────────────
+contraintes:
+  appel_exclusif_par_step: true      # au plus UN appel par step et par camion (les autres sont différés, WAIT)
+  intervalle_min_entre_appels_min: 2 # deux appels au même contact doivent être espacés d'au moins N minutes
+
+# ───────────── Règles de décision ─────────────
+regles:
+
+  # ── Priorité 1 : arrêt du suivi ──
+  - id: D-01
+    nom: Réponse reçue, suivi arrêté
+    priorite: 1
+    action: NO_ACTION
+    quand: "reponse_recue and evenement != 'RESOLU'"
+    raison: "Une prise en charge a été reçue : l'e-mail ou l'appel prévu n'est plus nécessaire."
+
+  - id: D-02
+    nom: Alerte disparue pendant l'attente
+    priorite: 1
+    action: NO_ACTION
+    quand: "disparue and evenement != 'RESOLU'"
+    raison: "L'alerte s'est résorbée avant d'être confirmée : aucune notification utile."
+
+  - id: D-04
+    nom: Avertissement remplacé par une escalade
+    priorite: 1
+    action: NO_ACTION
+    quand: "remplacee and evenement != 'RESOLU'"
+    raison: "Une escalade plus grave de la même alerte annule l'attente : seul le message le plus récent est envoyé (pas de doublon)."
+
+  - id: D-03
+    nom: Appel déjà passé récemment (doublon évité)
+    priorite: 1
+    action: NO_ACTION
+    quand: "evenement == 'APPEL_ESCALADE' and tentative < 2 and nb_appels >= 1 and depuis_dernier_appel_min < relance_appel_min"
+    raison: "Un appel a déjà été passé pour cette alerte depuis moins du délai de relance : on ne répète pas."
+
+  # ── Priorité 2 : urgence vitale ──
+  - id: D-10
+    nom: Appel immédiat puis e-mail de trace
+    priorite: 2
+    action: CALL_THEN_EMAIL
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and appel_immediat"
+    raison: "La règle métier exige un appel immédiat ; l'e-mail suit comme trace écrite."
+
+  - id: D-11
+    nom: Relance d'appel vers le contact suivant
+    priorite: 2
+    action: RETRY_CALL
+    quand: "evenement == 'APPEL_ESCALADE' and tentative >= 2"
+    raison: "Un premier appel est resté sans prise en charge : on relance le contact suivant de la chaîne."
+
+  - id: D-12
+    nom: Appel différé arrivé à échéance
+    priorite: 2
+    action: CALL
+    quand: "evenement == 'APPEL_ESCALADE' and tentative < 2"
+    raison: "L'e-mail est resté sans prise en charge au-delà du délai : l'appel devient l'action suivante."
+
+  # ── Priorité 3 : critique non vital, anti-doublon ──
+  - id: D-20
+    nom: E-mail puis appel différé
+    priorite: 3
+    action: EMAIL_THEN_CALL
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and niveau == 'CRITIQUE' and appel_differe and not appel_immediat"
+    raison: "Alerte critique : e-mail tout de suite, appel automatique si personne ne prend en charge dans le délai."
+
+  - id: D-21
+    nom: E-mail seul pour un critique sans appel
+    priorite: 3
+    action: EMAIL
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and niveau == 'CRITIQUE' and email_prevu and not appel_differe and not appel_immediat"
+    raison: "Critique d'ordre administratif ou arrêté : un e-mail suffit, l'appel n'apporterait rien."
+
+  - id: D-22
+    nom: Même niveau déjà notifié (doublon évité)
+    priorite: 3
+    action: NO_ACTION
+    quand: "evenement == 'ESCALADE' and niveau != 'CRITIQUE' and email_deja_envoye and niveau == niveau_dernier_email and depuis_dernier_email_min < anti_repetition_min"
+    raison: "Un e-mail du même niveau a déjà été envoyé récemment pour cette alerte : pas de répétition."
+
+  # ── Priorité 4 : avertissement ──
+  - id: D-30
+    nom: E-mail d'avertissement confirmé
+    priorite: 4
+    action: EMAIL
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and niveau != 'CRITIQUE' and email_prevu and fiabilite >= seuil_fiabilite and qualite >= seuil_qualite_envoi"
+    raison: "Avertissement dont la source est confirmée et le texte de qualité suffisante : e-mail."
+
+  - id: D-31
+    nom: Attente de confirmation
+    priorite: 4
+    action: WAIT
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and niveau != 'CRITIQUE' and email_prevu and (fiabilite < seuil_fiabilite or qualite < seuil_qualite_envoi) and attente_steps < max_attente_steps"
+    raison: "Source pas encore confirmée ou texte insuffisant : on attend une lecture de plus avant de notifier."
+    attend: "confirmation de la lecture par des mesures consécutives (ou disparition de l'alerte)"
+    reevaluation_steps: 1
+
+  - id: D-32
+    nom: Attente expirée, alerte non confirmée
+    priorite: 4
+    action: NO_ACTION
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and niveau != 'CRITIQUE' and email_prevu and (fiabilite < seuil_fiabilite or qualite < seuil_qualite_envoi) and attente_steps >= max_attente_steps"
+    raison: "La source n'a pas été confirmée dans le délai d'attente : probable capteur instable, aucune notification envoyée."
+
+  # ── Priorité 5 : informatif ──
+  - id: D-40
+    nom: E-mail de résolution après un critique
+    priorite: 5
+    action: EMAIL
+    quand: "evenement == 'RESOLU' and niveau_max == 'CRITIQUE' and email_prevu"
+    raison: "Retour à la normale après une alerte critique : message de clôture pour les responsables."
+
+  - id: D-41
+    nom: Résolution sans notification
+    priorite: 5
+    action: NO_ACTION
+    quand: "evenement == 'RESOLU' and niveau_max != 'CRITIQUE'"
+    raison: "Alerte non critique levée : visible sur le tableau de bord, pas d'e-mail."
+
+  - id: D-50
+    nom: Tableau de bord seulement
+    priorite: 5
+    action: NO_ACTION
+    quand: "evenement in ('OUVERTURE', 'ESCALADE') and not email_prevu and not appel_immediat and not appel_differe"
+    raison: "La règle de détection ne prévoit ni e-mail ni appel : affichage sur le tableau de bord uniquement."

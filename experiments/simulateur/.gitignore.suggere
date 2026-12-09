@@ -1,0 +1,9 @@
+# À ajouter à votre .gitignore (à la racine du dépôt)
+.env
+__pycache__/
+.ipynb_checkpoints/
+packs_juges/
+experiments/data_reelle/
+resultats_experiences/
+mlruns/
+mlflow.db

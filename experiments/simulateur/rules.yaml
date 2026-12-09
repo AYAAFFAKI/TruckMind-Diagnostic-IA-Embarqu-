@@ -16,6 +16,20 @@
 # Seuils moteur/pneus/batterie = table SQLite `thresholds`. Seuils freins (°C) et cargaison
 # [PLACEHOLDER] : à confirmer avec le manuel Volvo / le cahier des charges.
 # ═══════════════════════════════════════════════════════════════════════════
+# ───────────── POLITIQUE GLOBALE d'escalade (valable pour TOUTES les règles, aucun nom de scénario) ─────────────
+#   relance_appel_min    : un appel a été passé et personne n'a pris en charge → nouvel appel après N min
+#   max_appels           : nombre maximal d'appels par alerte (appel initial + relances)
+#   chaine_contacts      : à qui passer la relance (contact suivant de la chaîne)
+#   fenetre_recidive_min : fenêtre (min) pour compter les réouvertures d'une même famille d'alerte
+# consequence: true = règle dont l'alerte est un EFFET (ex. retard) : ignorée dans nb_critiques_actifs.
+# Variables de MÉMOIRE utilisables dans les conditions : nb_critiques_actifs, nb_familles_actives,
+#   reouvertures_fenetre (plus grand nombre d'ouvertures d'une même famille dans la fenêtre).
+politique:
+  relance_appel_min: 10
+  max_appels: 2
+  fenetre_recidive_min: 45
+  chaine_contacts: {maintenance: logistique, logistique: finance, finance: logistique}
+
 regles:
 
   # ───────────── MOTEUR : température ─────────────
@@ -274,6 +288,7 @@ regles:
 
   # ───────────── LOGISTIQUE : délai de livraison ─────────────
   - id: R-LIV-01
+    consequence: true        # effet d'un autre incident : ne compte pas comme incident racine
     nom: Marge de livraison réduite
     famille: livraison
     domaine: logistique
@@ -292,6 +307,7 @@ regles:
     impact: retard_livraison
 
   - id: R-LIV-02
+    consequence: true        # effet d'un autre incident : ne compte pas comme incident racine
     nom: Retard de livraison prévu
     famille: livraison
     domaine: logistique
@@ -419,4 +435,113 @@ regles:
     action: "Joindre le chauffeur ; en l'absence de réponse, déclencher la procédure de sécurité."
     destinataires: [logistique]
     canaux: [dashboard, email]
+    appel_apres_min: 5
     impact: securite
+
+  # ───────────── VIBRATIONS ─────────────
+  - id: R-VIB-01
+    nom: Vibrations anormales
+    famille: vibrations
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "niveaux_vibration > 8 and vitesse > 5"
+    duree_steps: 2
+    capteur: niveaux_vibration
+    valeur: niveaux_vibration
+    unite: ""
+    seuil: "> 8 (indice de vibration) pendant plus de 1 min en roulant"
+    description: "Niveau de vibration supérieur à la normale : défaut possible de roulement, de pneu ou de transmission."
+    action: "Réduire la vitesse et planifier un contrôle du train roulant."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+
+  - id: R-VIB-02
+    nom: Vibrations critiques
+    famille: vibrations
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "niveaux_vibration > 12 and vitesse > 5"
+    duree_steps: 2
+    capteur: niveaux_vibration
+    valeur: niveaux_vibration
+    unite: ""
+    seuil: "> 12 (indice de vibration) pendant plus de 1 min en roulant"
+    description: "Vibrations très élevées : risque de rupture mécanique du train roulant ou de la transmission."
+    action: "Arrêter le camion en zone sûre et faire inspecter le véhicule avant de repartir."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+
+  # ───────────── USURE DES FREINS ─────────────
+  - id: R-USURE-01
+    nom: Usure des freins avancée
+    famille: usure_freins
+    domaine: maintenance
+    niveau: WARNING
+    gravite: 1
+    condition: "usure_freins > 75"
+    duree_steps: 2
+    capteur: freins_usure_percent
+    valeur: usure_freins
+    unite: "%"
+    seuil: "> 75 % d'usure"
+    description: "Les garnitures de frein approchent de leur limite d'usure."
+    action: "Planifier le remplacement des garnitures à la prochaine maintenance."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+
+  - id: R-USURE-02
+    nom: Usure des freins critique
+    famille: usure_freins
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 2
+    condition: "usure_freins > 90"
+    duree_steps: 2
+    capteur: freins_usure_percent
+    valeur: usure_freins
+    unite: "%"
+    seuil: "> 90 % d'usure"
+    description: "Usure des freins critique : l'efficacité de freinage n'est plus garantie."
+    action: "Immobiliser le camion dès que possible et remplacer les garnitures avant toute nouvelle mission."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 10
+
+  # ───────────── RÈGLES DE MÉMOIRE (corrélation et récidive — indépendantes du type de panne) ─────────────
+  - id: R-CORR-01
+    nom: Plusieurs incidents critiques simultanés
+    famille: correlation
+    domaine: logistique
+    niveau: CRITIQUE
+    gravite: 1
+    condition: "nb_critiques_actifs >= 2"
+    duree_steps: 2
+    capteur: alertes_critiques_actives
+    valeur: nb_critiques_actifs
+    unite: "alertes"
+    seuil: "≥ 2 alertes critiques ouvertes en même temps sur le même camion"
+    description: "Plusieurs incidents critiques sont actifs en même temps sur ce camion : la situation dépasse un incident isolé."
+    action: "Contacter le chauffeur, arrêter le camion en sécurité et coordonner maintenance et logistique."
+    destinataires: [maintenance, logistique]
+    canaux: [dashboard, email]
+    appel_apres_min: 5
+
+  - id: R-RECID-01
+    nom: Alerte récurrente non résolue
+    famille: recidive
+    domaine: maintenance
+    niveau: CRITIQUE
+    gravite: 1
+    condition: "reouvertures_fenetre >= 3"
+    capteur: reouvertures_alerte
+    valeur: reouvertures_fenetre
+    unite: "ouvertures"
+    seuil: "≥ 3 ouvertures de la même alerte en 45 min"
+    description: "Le même type d'alerte se rouvre de façon répétée : la cause racine n'est pas traitée."
+    action: "Immobiliser le camion pour un diagnostic approfondi au lieu de poursuivre la mission."
+    destinataires: [maintenance]
+    canaux: [dashboard, email]
+    appel_apres_min: 10

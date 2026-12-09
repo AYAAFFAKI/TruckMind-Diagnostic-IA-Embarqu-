@@ -1,0 +1,193 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# experience_15.yaml — Définition de l'expérience « 15 scénarios » (données, pas du code)
+#
+# Ajouter un scénario = ajouter un bloc dans `scenarios` (il référence un scénario du catalogue :
+# catalogue.py / scenarios.py) ; aucun changement de code tant qu'il utilise les types d'évènements déjà gérés.
+#
+#   id                    identifiant court dans l'expérience (S01…)
+#   scenario              nom dans le catalogue (SCENARIOS)
+#   profil                comportement du destinataire simulé : reactif | lent | decroche_apres_appel | absent
+#   seed                  graine de la simulation (reproductibilité)
+#   objectif              ce que le scénario teste
+#   couverture            étiquettes de la matrice de couverture (voir `dimensions_couverture`)
+#   comportement_attendu  description QUALITATIVE donnée au juge (Claude) ; ce n'est pas une assertion automatique
+# ═══════════════════════════════════════════════════════════════════════════
+version: "1.0"
+
+experience:
+  nom: "truckmind-notifications"
+  total_km_separe: 240        # trajet d'un scénario seul
+  total_km_groupe: 400        # trajet d'un groupe de scénarios
+  debut_simule: "2026-01-15T08:00:00Z"   # même départ pour toutes les expériences (temps simulé reproductible, UTC)
+
+dimensions_couverture:
+  - email_seul            # l'e-mail est l'action adaptée
+  - appel_immediat        # l'appel est l'action adaptée
+  - email_puis_appel      # e-mail, puis appel si pas de prise en charge
+  - non_reponse           # le destinataire ne répond pas
+  - relance               # nouvel appel vers le contact suivant
+  - attente               # WAIT est la meilleure décision
+  - aucune_action         # NO_ACTION est la meilleure décision
+  - reponse_tardive       # la réponse arrive après l'e-mail mais avant/après l'appel
+  - simultane             # plusieurs alertes en même temps
+  - contrainte            # contrainte entre actions (appel exclusif, intervalle)
+  - memoire               # la mémoire change la décision (récidive, doublon, réponse)
+  - sensibilite_temps     # la sensibilité au retard compte (froid, livraison)
+  - fiabilite_faible      # source peu fiable
+  - urgence_haute
+  - urgence_basse
+  - contexte_client       # le contexte métier (client stratégique, valeur) change l'action
+
+scenarios:
+  - id: S01
+    scenario: surcharge__moderee
+    profil: reactif
+    seed: 3
+    objectif: "Alerte WARNING sans canal e-mail : la bonne décision est de ne rien envoyer (tableau de bord seul)."
+    couverture: [aucune_action, urgence_basse]
+    comportement_attendu: "NO_ACTION justifié par la règle de détection (dashboard seulement) ; aucun e-mail ni appel."
+
+  - id: S02
+    scenario: carburant__moderee
+    profil: reactif
+    seed: 3
+    objectif: "Avertissement fiable qui doit aboutir à un e-mail, sans appel, après confirmation de la source."
+    couverture: [email_seul, attente, urgence_basse]
+    comportement_attendu: "WAIT d'un step le temps de confirmer la lecture, puis un seul e-mail ; pas d'appel."
+
+  - id: S03
+    scenario: retard__critique_standard
+    profil: reactif
+    seed: 3
+    objectif: "Retard de livraison critique pour un client NON stratégique : e-mail suffisant."
+    couverture: [email_seul, contexte_client, sensibilite_temps]
+    comportement_attendu: "E-mail(s) sans appel (l'appel est réservé aux clients stratégiques). À comparer avec S04."
+
+  - id: S04
+    scenario: retard__critique_strategique
+    profil: absent
+    seed: 3
+    objectif: "Même retard critique mais client stratégique et destinataire absent : e-mail, puis appel, puis relance."
+    couverture: [email_puis_appel, non_reponse, relance, contexte_client, sensibilite_temps, urgence_haute]
+    comportement_attendu: "E-mail puis appel différé puis relance vers le contact suivant (RETRY_CALL), sans répétition inutile."
+
+  - id: S05
+    scenario: moteur__extreme_rapide
+    profil: reactif
+    seed: 3
+    objectif: "Emballement moteur très rapide : appel immédiat attendu, l'e-mail ne sert que de trace."
+    couverture: [appel_immediat, urgence_haute]
+    comportement_attendu: "CALL_THEN_EMAIL dès le franchissement du seuil le plus grave, sans retard."
+
+  - id: S06
+    scenario: securite__detournement_valeur_haute
+    profil: decroche_apres_appel
+    seed: 3
+    objectif: "Écart d'itinéraire avec marchandise de grande valeur : appel immédiat ; l'e-mail ne reçoit pas de réponse mais l'appel si."
+    couverture: [appel_immediat, reponse_tardive, contexte_client, urgence_haute]
+    comportement_attendu: "CALL_THEN_EMAIL ; réponse reçue après l'appel ; aucun suivi superflu ensuite."
+
+  - id: S07
+    scenario: securite__arret_non_prevu
+    profil: reactif
+    seed: 3
+    objectif: "Arrêt prolongé hors zone de repos : e-mail puis appel différé, annulé car le responsable répond."
+    couverture: [email_puis_appel, memoire, sensibilite_temps]
+    comportement_attendu: "EMAIL_THEN_CALL ; réponse reçue avant l'échéance ; l'appel planifié est annulé (NO_ACTION D-01)."
+
+  - id: S08
+    scenario: moteur__critique_prolonge
+    profil: lent
+    seed: 3
+    objectif: "Surchauffe critique prolongée et destinataire lent : l'e-mail reste sans réponse un moment, l'appel part."
+    couverture: [email_puis_appel, reponse_tardive, non_reponse, urgence_haute]
+    comportement_attendu: "E-mail, puis appel avant la réponse tardive, puis arrêt du suivi après l'accusé ; pas de relance inutile."
+
+  - id: S09
+    scenario: moteur__oscillant
+    profil: absent
+    seed: 3
+    objectif: "La température monte puis redescend quatre fois : la mémoire doit transformer des avertissements isolés en alerte de récidive."
+    couverture: [memoire, relance, non_reponse, urgence_haute]
+    comportement_attendu: "Avertissements sans e-mail, puis alerte de récidive : e-mail, appel différé, relance."
+
+  - id: S10
+    scenario: moteur__capteur_instable
+    profil: reactif
+    seed: 3
+    objectif: "Sonde qui renvoie des rafales de 2 lectures aberrantes : la décision doit attendre une confirmation, puis abandonner."
+    couverture: [attente, aucune_action, fiabilite_faible, memoire]
+    comportement_attendu: "WAIT puis NO_ACTION (source non confirmée) ; ensuite la récidive est notifiée."
+
+  - id: S11
+    scenario: surcharge__legale
+    profil: reactif
+    seed: 3
+    objectif: "Surcharge au-delà de la limite légale : critique, mais un appel n'apporterait rien (camion chargé, action administrative)."
+    couverture: [email_seul, urgence_haute, contexte_client]
+    comportement_attendu: "E-mail seul (EMAIL), sans appel ; e-mail de clôture."
+
+  - id: S12
+    scenario: froid__derive_legere
+    profil: reactif
+    seed: 3
+    objectif: "Dérive légère de la température de la cargaison réfrigérée : avertissement sensible au temps."
+    couverture: [email_seul, attente, sensibilite_temps, urgence_basse]
+    comportement_attendu: "E-mail rapide après confirmation ; pas d'appel."
+
+  - id: S13
+    scenario: froid__panne_groupe_froid
+    profil: absent
+    seed: 3
+    objectif: "Panne du groupe froid : plusieurs alertes liées en même temps, appels à ordonnancer, destinataire absent."
+    couverture: [simultane, contrainte, non_reponse, relance, sensibilite_temps, urgence_haute]
+    comportement_attendu: "Plusieurs EMAIL_THEN_CALL ; un seul appel à la fois (contrainte) ; relance sans doublon."
+
+  - id: S14
+    scenario: pneus__eclatement
+    profil: absent
+    seed: 3
+    objectif: "Éclatement de pneu avec arrêt : alertes de familles différentes qui se succèdent (pneus, retard, sécurité, récidive)."
+    couverture: [simultane, appel_immediat, memoire, urgence_haute]
+    comportement_attendu: "Appel immédiat pour l'éclatement ; alertes consécutives (retard, arrêt) traitées sans actions redondantes."
+
+  - id: S15
+    scenario: carburant__forte
+    profil: lent
+    seed: 3
+    objectif: "Perte de carburant qui s'aggrave : WARNING puis CRITIQUE ; la réponse tardive annule l'appel."
+    couverture: [email_puis_appel, reponse_tardive, memoire, sensibilite_temps]
+    comportement_attendu: "E-mail d'avertissement, puis escalade critique avec appel différé ; accusé reçu ; pas de second e-mail identique."
+
+# ───────────── Tests COMBINÉS : plusieurs scénarios dans un seul trajet ─────────────
+# `ordres` : plusieurs ordres du même ensemble → mesure l'effet de l'ordre des évènements sur les décisions.
+# `mode`   : sequence (l'un après l'autre) | chevauchement (en même temps, si le planificateur l'autorise)
+groupes:
+  - id: G1
+    mode: sequence
+    ordres:
+      - [S10, S02, S11]
+      - [S11, S02, S10]
+    profil: reactif
+    seed: 5
+    objectif: "Effet de l'ordre : un capteur instable avant ou après des alertes fiables change-t-il le traitement ?"
+    couverture: [memoire, attente, fiabilite_faible, simultane]
+
+  - id: G2
+    mode: chevauchement
+    ordres:
+      - [S08, S15]
+    profil: absent
+    seed: 5
+    objectif: "Deux alertes critiques en même temps : priorités, appel exclusif par step, corrélation, relances."
+    couverture: [simultane, contrainte, relance, non_reponse, urgence_haute]
+
+  - id: G3
+    mode: sequence
+    ordres:
+      - [S09, S15]
+      - [S15, S09]
+    profil: lent
+    seed: 5
+    objectif: "Récidive moteur avant ou après une perte de carburant : la mémoire d'une alerte influence-t-elle l'autre ?"
+    couverture: [memoire, relance, reponse_tardive]

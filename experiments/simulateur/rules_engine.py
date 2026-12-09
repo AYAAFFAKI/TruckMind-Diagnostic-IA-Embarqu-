@@ -27,7 +27,12 @@ class MoteurRegles:
     def __init__(self, chemin_regles=None, params_impact=None):
         chemin = chemin_regles or os.path.join(DOSSIER, "rules.yaml")
         with open(chemin, encoding="utf-8") as f:
-            self.regles = yaml.safe_load(f)["regles"]
+            data = yaml.safe_load(f)
+        self.regles = data["regles"]
+        pol = {"relance_appel_min": 10, "max_appels": 2, "fenetre_recidive_min": 45,
+               "chaine_contacts": {"maintenance": "logistique", "logistique": "finance", "finance": "logistique"}}
+        pol.update(data.get("politique") or {})
+        self.politique = pol
         for r in self.regles:
             r["_code"] = compile(r["condition"], r["id"], "eval")
             r["_code_appel"] = compile(r["appel_si"], r["id"] + "-appel", "eval") if r.get("appel_si") else None
@@ -47,10 +52,12 @@ class MoteurRegles:
         self.perte_carb = defaultdict(float)
         self.evenements = []
         self.erreurs = []
+        self.journal = defaultdict(list)       # MÉMOIRE : alertes closes par camion (récidive, rapports)
         self._n = 0
 
     def reinitialiser(self, camion):
         self.hist.pop(camion, None)
+        self.journal.pop(camion, None)
         self.perte_carb.pop(camion, None)
         for d in (self.etat_regles, self.familles):
             for k in [k for k in d if k[0] == camion]:
@@ -78,6 +85,7 @@ class MoteurRegles:
             "temperature_moteur": p["temperature_moteur"], "temperature_freins": p["temperature_freins"],
             "pression_pneus": p["pression_pneus"], "etat_batterie": p["etat_batterie"],
             "niveaux_vibration": p["niveaux_vibration"], "vitesse": p["current_speed_kmh"],
+            "usure_freins": p["freins_usure_percent"],
             "charge_t": p["load_tonnes"], "charge_max_t": p["charge_max_autorisee_tonnes"],
             "limite_legale_t": m["limite_legale_t"], "zone": p["zone_courante"],
             "moteur_on": p["engine_status"] == "Moteur en marche",
@@ -90,6 +98,23 @@ class MoteurRegles:
             "marge_livraison_min": marge, "ecart_carburant_l": ecart, "fuel_l": fuel,
             "_fuel": fuel, "_dist": dist, "_attendu": attendu, "_ts": ts,
         }
+
+    META = ("correlation", "recidive")          # familles produites par la mémoire (pas par un capteur)
+
+    def _memoire(self, camion, ts):
+        """Variables issues de la MÉMOIRE du moteur (alertes ouvertes + historique récent)."""
+        ouvertes = [(f, e) for (c, f), e in self.familles.items()
+                    if c == camion and f not in self.META and not e.get("consequence")]
+        fen = self.politique["fenetre_recidive_min"]
+        compte = defaultdict(int)
+        for j in self.journal[camion]:
+            if (ts - j["ouverte"]).total_seconds() / 60.0 <= fen:
+                compte[j["famille"]] += 1
+        for f, e in ouvertes:
+            compte[f] += 1
+        return {"nb_critiques_actifs": sum(e["niveau"] == "CRITIQUE" for _, e in ouvertes),
+                "nb_familles_actives": len(ouvertes),
+                "reouvertures_fenetre": max([v for f, v in compte.items() if f not in self.META] or [0])}
 
     @staticmethod
     def _fonctions(ctx, hist):
@@ -106,6 +131,7 @@ class MoteurRegles:
         ctx = self._contexte(p, hist)
         if hist and ctx["_fuel"] < hist[-1]["_fuel"] - ctx["_attendu"] - 0.5:
             self.perte_carb[camion] += hist[-1]["_fuel"] - ctx["_fuel"] - ctx["_attendu"]
+        ctx.update(self._memoire(camion, ts))
         env = {**ctx, **self._fonctions(ctx, hist)}
 
         actives = defaultdict(list)
@@ -137,9 +163,13 @@ class MoteurRegles:
             elif top and top["gravite"] > etat["gravite"]:
                 evts.append(self._emettre("ESCALADE", top, ctx, p, camion, ts, etat))
             elif top:                                    # désescalade : silencieuse
-                etat["gravite"], etat["regle_id"] = top["gravite"], top["id"]
+                etat["gravite"], etat["regle_id"], etat["niveau"] = top["gravite"], top["id"], top["niveau"]
             elif etat is not None:
                 evts.append(self._resolu(ctx, p, camion, ts, etat))
+                self.journal[camion].append({"famille": fam, "ouverte": etat["ouverte"], "fermee": ts,
+                                             "niveau_max": etat["niveau_max"], "acquittee": etat["acquittee"],
+                                             "alerte_id": etat["alerte_id"]})
+                del self.journal[camion][:-100]
                 del self.familles[cle]
 
         evts += self._verifier_escalades(ctx, p, camion, ts, env)
@@ -181,11 +211,14 @@ class MoteurRegles:
         if etat is None:
             self._n += 1
             etat = {"alerte_id": f"ALR-{self._n:05d}", "ouverte": ts, "acquittee": False, "appel_gravite": -1,
-                    "echeance": None, "regle_echeance": None, "niveau_max": r["niveau"],
+                    "echeance": None, "regle_echeance": None, "niveau_max": r["niveau"], "niveau": r["niveau"],
+                    "nb_appels": 0, "relance": None, "consequence": bool(r.get("consequence")),
                     "regle_max": r["id"], "gravite": r["gravite"], "regle_id": r["id"], "domaine": r["domaine"]}
             self.familles[(camion, r["famille"])] = etat
         else:
-            etat["gravite"], etat["regle_id"] = r["gravite"], r["id"]
+            etat["gravite"], etat["regle_id"], etat["niveau"] = r["gravite"], r["id"], r["niveau"]
+            etat["consequence"] = bool(r.get("consequence"))
+            etat["acquittee"] = False        # une aggravation exige une NOUVELLE prise en charge (l'ancien accusé ne couvre plus la situation)
             if r["niveau"] == "CRITIQUE":
                 etat["niveau_max"] = "CRITIQUE"
             etat["regle_max"] = r["id"]
@@ -204,6 +237,8 @@ class MoteurRegles:
                 canaux.append("appel")
                 etat["appel_gravite"] = r["gravite"]
                 etat["echeance"] = None          # l'appel immédiat remplace tout appel différé
+                etat["nb_appels"] += 1
+                etat["relance"] = ts + timedelta(minutes=self.politique["relance_appel_min"])
         elif appel:
             appel_evt = appel
             if etat["echeance"] is None and etat["appel_gravite"] < r["gravite"]:
@@ -229,27 +264,48 @@ class MoteurRegles:
 
     def _verifier_escalades(self, ctx, p, camion, ts, env):
         evts = []
+        pol = self.politique
         for (c, fam), etat in self.familles.items():
-            if c != camion or etat["echeance"] is None or etat["acquittee"]:
+            if c != camion or etat["acquittee"]:
                 continue
-            r = self.par_id[etat["regle_echeance"]]
-            if ts < etat["echeance"]:
-                continue
-            if etat["appel_gravite"] >= r["gravite"]:                 # un appel plus grave a déjà été passé
-                etat["echeance"] = None
-                continue
-            if not self.etat_regles[(camion, r["id"])]["actif"]:      # le problème s'est résorbé
-                etat["echeance"] = None
-                continue
-            evt = self._base_evt("APPEL_ESCALADE", r, ctx, p, camion, ts, ["appel"], etat["alerte_id"])
-            evt["alerte_initiale_il_y_a_min"] = round((ts - etat["ouverte"]).total_seconds() / 60.0, 1)
-            evt["impact"] = impact.calculer(r.get("impact"), ctx, p, self.params, {
-                "duree_min": (ts - etat["ouverte"]).total_seconds() / 60.0,
-                "perte_carburant_total_l": self.perte_carb[camion]})
-            etat["appel_gravite"] = max(etat["appel_gravite"], r["gravite"])
-            etat["echeance"] = None
-            evts.append(evt)
+            # 1) appel différé : e-mail envoyé, personne n'a pris en charge dans le délai
+            if etat["echeance"] is not None and ts >= etat["echeance"]:
+                r = self.par_id[etat["regle_echeance"]]
+                if etat["appel_gravite"] >= r["gravite"] or not self.etat_regles[(camion, r["id"])]["actif"]:
+                    etat["echeance"] = None             # appel plus grave déjà passé, ou problème résorbé
+                else:
+                    evts.append(self._evt_appel(r, ctx, p, camion, ts, etat, tentative=1,
+                                                destinataires=list(r["destinataires"])))
+                    etat["appel_gravite"] = max(etat["appel_gravite"], r["gravite"])
+                    etat["echeance"] = None
+                    etat["nb_appels"] += 1
+                    etat["relance"] = ts + timedelta(minutes=pol["relance_appel_min"])
+                    continue
+            # 2) relance : un appel a été passé, toujours aucune prise en charge → contact suivant de la chaîne
+            if etat["relance"] is not None and ts >= etat["relance"]:
+                if etat["nb_appels"] >= pol["max_appels"]:
+                    etat["relance"] = None
+                    continue
+                r = self.par_id[etat["regle_id"]]
+                if r["niveau"] != "CRITIQUE" or not self.etat_regles[(camion, r["id"])]["actif"]:
+                    etat["relance"] = None
+                    continue
+                suivant = sorted({pol["chaine_contacts"].get(d, d) for d in r["destinataires"]})
+                evts.append(self._evt_appel(r, ctx, p, camion, ts, etat, tentative=etat["nb_appels"] + 1,
+                                            destinataires=suivant))
+                etat["nb_appels"] += 1
+                etat["relance"] = None
         return evts
+
+    def _evt_appel(self, r, ctx, p, camion, ts, etat, tentative, destinataires):
+        evt = self._base_evt("APPEL_ESCALADE", r, ctx, p, camion, ts, ["appel"], etat["alerte_id"])
+        evt["destinataires"] = destinataires
+        evt["tentative_appel"] = tentative
+        evt["alerte_initiale_il_y_a_min"] = round((ts - etat["ouverte"]).total_seconds() / 60.0, 1)
+        evt["impact"] = impact.calculer(r.get("impact"), ctx, p, self.params, {
+            "duree_min": (ts - etat["ouverte"]).total_seconds() / 60.0,
+            "perte_carburant_total_l": self.perte_carb[camion]})
+        return evt
 
     # ───────────────────────── Acquittement ─────────────────────────
     def acquitter(self, alerte_id):

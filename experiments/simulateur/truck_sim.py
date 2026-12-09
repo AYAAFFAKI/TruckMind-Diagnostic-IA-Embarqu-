@@ -32,9 +32,10 @@ def zone_pour(progress: float) -> str:
 
 
 class TruckState:
-    def __init__(self, seed=None, truck_id="Volvo_FH_001"):
+    def __init__(self, seed=None, truck_id="Volvo_FH_001", total_km=None):
         self.rng = random.Random(seed)
         self.truck_id = truck_id
+        self.total_km = float(total_km or TOTAL_DISTANCE_KM)   # trajet plus long pour les plans multi-scénarios
         self.reset_journey()
 
     # ───────────────────────── Initialisation ─────────────────────────
@@ -59,30 +60,42 @@ class TruckState:
         }
         self.mission = cfg.nouvelle_mission(self.sim_now)
         self._recalc_limite()
-        self.scenario = None
+        self.actifs = []              # scénarios en cours (plusieurs possibles en mode plan)
+        self.plan_attente = []        # éléments du plan pas encore démarrés
+        self.plan_mode = False
+        self.charge_base = self.load_tonnes
         self.scenario_log = []
 
+    @property
+    def scenario(self):
+        """Compatibilité : premier scénario actif (ou None)."""
+        return self.actifs[0] if self.actifs else None
+
+    @property
+    def plan_termine(self):
+        return not self.actifs and not self.plan_attente
+
     def _recalc_limite(self):
-        nominal = timedelta(hours=TOTAL_DISTANCE_KM / VNOM, minutes=self.mission["marge_nominale_min"])
+        nominal = timedelta(hours=self.total_km / VNOM, minutes=self.mission["marge_nominale_min"])
         self.mission["heure_depart"] = self.depart_dt.isoformat()
         self.mission["heure_limite_livraison"] = (self.depart_dt + nominal).isoformat()
 
     def _positionner(self, progress: float):
-        self.distance_km = progress * TOTAL_DISTANCE_KM
-        self.elapsed_sec = int(progress * TOTAL_DISTANCE_KM / VNOM * 3600)
+        self.distance_km = progress * self.total_km
+        self.elapsed_sec = int(progress * self.total_km / VNOM * 3600)
         self.depart_dt = self.sim_now - timedelta(seconds=self.elapsed_sec)
         self.avg_speed_kmh = VNOM if self.elapsed_sec else 0.0
 
     # ───────────────────────── Scénarios ─────────────────────────
     def lancer_scenario(self, nom: str):
+        """Mode démo : remplace l'incident en cours et téléporte le camion à la position du scénario."""
         if nom not in SCENARIOS:
             raise KeyError(nom)
         if self.is_finished:
             self.reset_journey()
-        if self.scenario:
-            self._terminer_scenario()
-        defn = SCENARIOS[nom]
-        st = defn.get("setup", {})
+        self.arreter_scenario()
+        self.plan_attente = []
+        st = SCENARIOS[nom].get("setup", {})
         self.load_tonnes = st.get("load_tonnes", 27.0)
         self.ecart_trajet_km = 0.0
         self.mission = cfg.nouvelle_mission(self.depart_dt, **st.get("mission", {}))
@@ -90,36 +103,68 @@ class TruckState:
         if "progress" in st:
             self._positionner(st["progress"])
         self._recalc_limite()
-        self.scenario = {"nom": nom, "defn": defn, "phase_idx": 0, "i": 0, "start_vals": None}
         self.engine_on = True
-        self.scenario_log.append({"scenario": nom, "step_debut": self.step_count + 1, "step_fin": None,
-                                  "debut": self.sim_now.isoformat()})
+        self._demarrer(nom)
+
+    def lancer_plan(self, plan: dict):
+        """Mode banc d'essai : plusieurs scénarios planifiés sur UN seul trajet (voir planificateur.py).
+        plan = {"mission": {...}, "elements": [{"scenario": nom, "start_step": n}, ...]}"""
+        if self.is_finished:
+            self.reset_journey()
+        self.arreter_scenario()
+        self.plan_mode = True
+        self.ecart_trajet_km = 0.0
+        self.mission = cfg.nouvelle_mission(self.depart_dt, **plan.get("mission", {}))
+        self.capteurs["temperature_cargaison"] = 2.0 if self.mission["type_cargaison"] == "refrigeree" else None
+        self._recalc_limite()
+        self.engine_on = True
+        self.plan_attente = sorted(({"scenario": e["scenario"], "start_step": int(e["start_step"])}
+                                    for e in plan.get("elements", [])), key=lambda e: e["start_step"])
+
+    def _demarrer(self, nom):
+        defn = SCENARIOS[nom]
+        if self.plan_mode:                      # l'état de départ du scénario s'applique à son activation
+            st = defn.get("setup", {})
+            if "load_tonnes" in st:
+                self.load_tonnes = st["load_tonnes"]
+        log = {"scenario": nom, "step_debut": self.step_count + 1, "step_fin": None,
+               "debut": self.sim_now.isoformat()}
+        self.scenario_log.append(log)
+        self.actifs.append({"nom": nom, "defn": defn, "phase_idx": 0, "i": 0, "start_vals": None, "log": log})
 
     def arreter_scenario(self):
-        if self.scenario:
-            self._terminer_scenario()
+        for sc in list(self.actifs):
+            self._terminer(sc)
 
-    def _terminer_scenario(self):
-        if self.scenario and self.scenario_log and self.scenario_log[-1]["step_fin"] is None:
-            self.scenario_log[-1]["step_fin"] = self.step_count
-            self.scenario_log[-1]["fin"] = self.sim_now.isoformat()
-        self.scenario = None
+    def _terminer(self, sc):
+        if sc in self.actifs:
+            self.actifs.remove(sc)
+        if sc["log"]["step_fin"] is None:
+            sc["log"]["step_fin"] = self.step_count
+            sc["log"]["fin"] = self.sim_now.isoformat()
+        if self.plan_mode and "load_tonnes" in sc["defn"].get("setup", {}) and not self.actifs_charge():
+            self.load_tonnes = self.charge_base         # fin d'un scénario qui avait modifié la charge
 
-    def _phase_courante(self):
-        sc = self.scenario
-        while sc is not None:
+    def actifs_charge(self):
+        return any("load_tonnes" in a["defn"].get("setup", {}) for a in self.actifs)
+
+    def _activer_plan(self):
+        while self.plan_attente and self.plan_attente[0]["start_step"] <= self.step_count:
+            self._demarrer(self.plan_attente.pop(0)["scenario"])
+
+    def _phases_courantes(self):
+        """[(scénario actif, phase courante)] — termine les scénarios dont toutes les phases sont écoulées."""
+        res = []
+        for sc in list(self.actifs):
             phases = sc["defn"]["phases"]
-            if sc["phase_idx"] >= len(phases):
-                self._terminer_scenario()
-                return None
-            ph = phases[sc["phase_idx"]]
-            if sc["i"] >= ph["steps"]:
+            while sc["phase_idx"] < len(phases) and sc["i"] >= phases[sc["phase_idx"]]["steps"]:
                 sc["phase_idx"] += 1
-                sc["i"] = 0
-                sc["start_vals"] = None
+                sc["i"], sc["start_vals"] = 0, None
+            if sc["phase_idx"] >= len(phases):
+                self._terminer(sc)
                 continue
-            return ph
-        return None
+            res.append((sc, phases[sc["phase_idx"]]))
+        return res
 
     # ───────────────────────── Modèle physique ─────────────────────────
     def _vitesse(self, facteurs, arret):
@@ -158,8 +203,7 @@ class TruckState:
             "ecart_trajet_km": 0.0,
         }
 
-    def _appliquer_phase(self, phase, base):
-        sc = self.scenario
+    def _appliquer_phase(self, sc, phase, base):
         rampe = phase.get("rampe", {})
         if sc["start_vals"] is None:
             sc["start_vals"] = {k: (self.ecart_trajet_km if k == "ecart_trajet_km" else self.capteurs.get(k))
@@ -186,48 +230,61 @@ class TruckState:
         self.step_count += 1
         self.sim_now += timedelta(seconds=dt)
         self.elapsed_sec += dt
-        progress = self.distance_km / TOTAL_DISTANCE_KM
+        progress = self.distance_km / self.total_km
         self.zone = zone_pour(progress)
 
-        phase = self._phase_courante()
-        if phase and self.scenario["i"] == 0 and "set" in phase:
-            if "load_tonnes" in phase["set"]:
-                self.load_tonnes = phase["set"]["load_tonnes"]
-        facteurs = phase.get("facteurs", {}) if phase else {}
+        self._activer_plan()
+        phases = self._phases_courantes()
+        for sc, ph in phases:
+            if sc["i"] == 0 and "set" in ph and "load_tonnes" in ph["set"]:
+                self.load_tonnes = ph["set"]["load_tonnes"]
+        facteurs = {}
+        for _, ph in phases:
+            for k, v in ph.get("facteurs", {}).items():
+                facteurs[k] = facteurs.get(k, 1.0) * v          # effets de plusieurs scénarios : ils se multiplient
+        arret = any(ph.get("arret") for _, ph in phases)
+        fuite = sum(ph.get("fuite_l", 0.0) for _, ph in phases)
 
-        self.speed_kmh = self._vitesse(facteurs, bool(phase and phase.get("arret")))
+        self.speed_kmh = self._vitesse(facteurs, arret)
         dist_step = self.speed_kmh / 3600.0 * dt
-        self.distance_km = min(TOTAL_DISTANCE_KM, self.distance_km + dist_step)
+        self.distance_km = min(self.total_km, self.distance_km + dist_step)
 
         base = self._baseline(progress, facteurs)
-        if phase:
-            self._appliquer_phase(phase, base)
+        for sc, ph in phases:
+            self._appliquer_phase(sc, ph, base)
+            inst = ph.get("instable")          # capteur peu fiable : `rafale` lectures aberrantes toutes les `periode` lectures
+            if inst and sc["i"] % inst.get("periode", 3) >= inst.get("periode", 3) - inst.get("rafale", 1):
+                base[inst["capteur"]] = inst["valeur"]
         self.ecart_trajet_km = base.pop("ecart_trajet_km")
         self.capteurs.update(base)
 
-        fuite = phase.get("fuite_l", 0.0) if phase else 0.0
         attendu = self.capteurs["consommation_carburant"] / 100.0 * dist_step
         self.fuel_level_liters = max(0.0, self.fuel_level_liters - attendu - fuite)
 
         self.avg_speed_kmh = round(self.distance_km / (self.elapsed_sec / 3600.0), 2) if self.elapsed_sec else 0.0
 
-        if self.distance_km >= TOTAL_DISTANCE_KM:
+        if self.distance_km >= self.total_km:
             self.is_finished = True
             self.engine_on = False
             self.speed_kmh = 0.0
             self.zone = zone_pour(1.0)
-            if self.scenario:
-                self._terminer_scenario()
+            self.arreter_scenario()
+            self.plan_attente = []
 
     # ───────────────────────── Export ─────────────────────────
     def _eta(self):
         if self.is_finished:
             return self.sim_now
-        v = self.avg_speed_kmh if (self.step_count >= 6 and self.avg_speed_kmh > 5) else VNOM
-        return self.sim_now + timedelta(hours=(TOTAL_DISTANCE_KM - self.distance_km) / v)
+        # vitesse moyenne « lissée » : en début de trajet la moyenne est bruitée, on la mélange à la vitesse nominale
+        if self.step_count >= 6 and self.avg_speed_kmh > 5:
+            w = self.step_count / (self.step_count + 30.0)
+            v = w * self.avg_speed_kmh + (1 - w) * VNOM
+        else:
+            v = VNOM
+        return self.sim_now + timedelta(hours=(self.total_km - self.distance_km) / v)
 
     def get_position(self):
-        p = min(1.0, self.distance_km / TOTAL_DISTANCE_KM)
+        p = min(1.0, self.distance_km / self.total_km)
         lat = IT["lat_depart"] + (IT["lat_arrivee"] - IT["lat_depart"]) * p
         lon = IT["lon_depart"] + (IT["lon_arrivee"] - IT["lon_depart"]) * p
         lat, lon = geo.decaler_position(lat, lon, IT, self.ecart_trajet_km)
@@ -259,7 +316,7 @@ class TruckState:
                     "freins_defectueux": ("freins", "Freins en alerte")}
         actif = next(((t, d) for k, (t, d) in libelles.items() if fl[k]), None)
         eta = self._eta()
-        progress = min(1.0, self.distance_km / TOTAL_DISTANCE_KM)
+        progress = min(1.0, self.distance_km / self.total_km)
         statut = ("Arrivée à destination ✓" if self.is_finished
                   else f"En cours : {progress * 100:.1f}% du trajet")
         return {
@@ -271,7 +328,7 @@ class TruckState:
             "position": self.get_position(),
             "zone_courante": self.zone,
             "distance_covered_km": round(self.distance_km, 2),
-            "total_distance_km": TOTAL_DISTANCE_KM,
+            "total_distance_km": self.total_km,
             "progress_percent": round(progress * 100, 1),
             "current_speed_kmh": round(self.speed_kmh, 2),
             "avg_speed_kmh": self.avg_speed_kmh,
