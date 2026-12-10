@@ -2,7 +2,7 @@
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
-experiments/data_reelle/
+experiments/resultats_experiences/
 main/data/
 main/knowledge/*.db
 uploads/
