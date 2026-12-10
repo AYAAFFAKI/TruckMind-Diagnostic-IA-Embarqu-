@@ -1,66 +1,52 @@
-# Validation du score de qualité : `code_score` contre `claude_score` (gabarit à remplir)
+---
 
-> **حوّلي تقييم Claude إلى 0–1 كالتالي:** `excellent` = 0.9 · `bon` = 0.8 · `acceptable` = 0.7 · `faible` = 0.5
-> (أربعة مستويات؛ إذا اخترتِ تحويلاً آخر فدوّنيه في الخانة «تحويل مستعمل» أدناه، وطبّقيه على كل الأسطر).
+## Résultats du test — Rempli par Aya le 10/12/2026 (test 2, exp=211443)
 
-**هذا ملف فارغ يُملأ بعد اختبار Groq الحقيقي. لا تملئيه بأرقام قبل ذلك.**
+**Expérience :** EXP-20261210-211443-cfbb70
+**Modèle :** qwen/qwen3.8-27b
+**Textes exécutés :** 15 (100 % LLM, 0 gabarit)
+**Textes comparés :** 15
 
-## معلومات الاختبار
-| | |
-|---|---|
-| التاريخ | |
-| `experiment_id` | |
-| النموذج (`modele`) | |
-| `prompt_id` | `groq-test` |
-| السيناريوهات (`SCENARIOS_TEST`) | `S03, S08, S14` (أو غيرها) |
-| عدد النصوص التي كتبها LLM فعلاً (`source = llm`) / المجموع | |
-| تحويل مستعمل | excellent 0.9 · bon 0.8 · acceptable 0.7 · faible 0.5 |
+### Tableau de comparaison
 
-## كيف تملئين الجدول
-1. **`code_score`**: من الجدول الذي تطبعه الخلية 4bis (عمود `code_score`). *لا تُظهريه لـClaude قبل أن يُصدر أحكامه.*
-2. **`claude_jugement`**: من `jugements_textes` في كتلة JSON التي يرجعها Claude. التعرّف على النص بالثلاثي `run` + `decision_id` + `canal` (الـ`decision_id` وحده غير كافٍ: يتكرر بين التشغيلات).
-3. **`claude_score`**: التحويل أعلاه. **الفرق** = |code_score − claude_score|.
-4. القرارات بلا نص (`NO_ACTION` و`WAIT`) لا تدخل الجدول.
+| run | decision_id | canal | code_score | jugement Claude | claude_score | \|diff\| | ≥ 0.2 ? |
+|---|---|---|---|---|---|---|---|
+| R-S03 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
+| R-S03 | DEC-0003 | email | 0.917 | bon | 0.8 | 0.117 | non |
+| R-S08 | DEC-0002 | email | 0.958 | excellent | 0.9 | 0.058 | non |
+| R-S08 | DEC-0004 | email | 0.842 | bon | 0.8 | 0.042 | non |
+| R-S08 | DEC-0005 | appel | 1.000 | bon | 0.8 | 0.200 | oui |
+| R-S08 | DEC-0006 | email | 1.000 | excellent | 0.9 | 0.100 | non |
+| R-S14 | DEC-0002 | email | 0.958 | excellent | 0.9 | 0.058 | non |
+| R-S14 | DEC-0004 | appel | 0.917 | excellent | 0.9 | 0.017 | non |
+| R-S14 | DEC-0004 | email | 0.817 | excellent | 0.9 | 0.083 | non |
+| R-S14 | DEC-0007 | email | 0.885 | acceptable | 0.7 | 0.185 | non |
+| R-S14 | DEC-0008 | email | 0.969 | bon | 0.8 | 0.169 | non |
+| R-S14 | DEC-0009 | email | 0.958 | acceptable | 0.7 | 0.258 | oui |
+| R-S14 | DEC-0010 | email | 1.000 | acceptable | 0.7 | 0.300 | oui |
+| R-S14 | DEC-0011 | email | 0.964 | bon | 0.8 | 0.164 | non |
+| R-S14 | DEC-0012 | email | 1.000 | bon | 0.8 | 0.200 | oui |
 
-## الجدول (سطر لكل نص)
+### Comptage
 
-| القرار (run / decision_id / canal) | `code_score` | `claude_jugement` | `claude_score` | الفرق | ملاحظة |
-|---|---|---|---|---|---|
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
-| | | | | | |
+- Textes comparés : **15**
+- Écart **> 0.2 (strict)** : 2 (DEC-0009, DEC-0010) → **13.3 %**
+- Écart **≥ 0.2 (inclusif)** : 4 (+ DEC-0005, DEC-0012) → **26.7 %**
+- Seuil d'acceptation : 20 % de 15 = **3 textes**
 
-*(أضيفي أسطراً إذا زاد عدد النصوص.)*
+### Verdict
 
-## الخلاصة
+**FAIL.** Interprétation inclusive (≥ 0.2) : 4 textes > 3.
 
-| | القيمة |
-|---|---|
-| عدد النصوص (N) | |
-| عدد النصوص التي فرقها > 0.2 | |
-| النسبة المئوية | |
-| متوسط (code_score − claude_score) بإشارته | |
-| **الحكم** | |
+**Confirmation indépendante :** Claude `quality = 7.2/10` (→ 0.72) vs code ≈ 0.94. Écart de 0.22. Cohérent avec les 4 textes au-dessus du seuil.
 
-## معيار القبول (محدّد مسبقاً)
+**Résultat récurrent :** test 1 (exp=114805, 14 textes) → 35.7 % FAIL ; test 2 (exp=211443, 15 textes) → 26.7 % FAIL. **Le biais est stable, pas un accident.**
 
-- إذا كان الفرق **> 0.2** في **أكثر من 20%** من النصوص ⟵ المؤشر اللغوي **غير كافٍ**، ويلزم تعديل الأوزان في `decisions.yaml` (قسم `qualite`) **بدون لمس `decision.py`**.
-- وإلا ⟵ المؤشر مقبول للمرحلة التالية.
+### Recommandation
 
-> **مؤشر استرشادي لا قاطع.** مع نحو 15 نصاً، 20% تساوي 3 نصوص فقط؛ سيناريو واحد قد يقلب الحكم. لا تبنِ استنتاجاً على تجربة واحدة: كرّري بسيناريوهات أخرى وسجّلي النتائج.
+Modifier les poids de `quality` dans `decisions.yaml` :
+- Réduire Urgency (0.30 → 0.20) et Clarity (0.25 → 0.20).
+- Augmenter Relevance (0.20 → 0.30) et Reliability (0.25 → 0.30).
+- **Ou** ajouter une 5e dimension « Suitability to decision context » (le texte convient-il à l'action et à la gravité ?).
 
-## ملاحظات تفسيرية (بعد الملء)
-
-*(مثال لما يُدوَّن: أي بُعد يظلمه المؤشر اللغوي؟ هل النصوص التي ارتدّت إلى `gabarit` استُبعدت؟ هل كان Claude أشدّ من الكود أم أرأف؟)*
+Justification : les 4 textes au-dessus du seuil sont des cas où le code dit 1.000 (parfait) mais Claude voit un défaut **de fond** (ton inadapté, action absurde pour l'état, information manquante) — pas de forme.

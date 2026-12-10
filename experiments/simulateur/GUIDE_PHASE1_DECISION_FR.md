@@ -517,11 +517,39 @@ Avec un trajet plus long, B envoie lui aussi l'e-mail de clôture. Les règles o
 
 ### Le tableau
 
-*(à remplir par Aya : voir `validation_qualite_claude_TEMPLATE.md`)*
+| run | decision_id | canal | code_score | jugement Claude | claude_score | \|diff\| | > 0.2 ? |
+|---|---|---|---|---|---|---|---|
+| R-S03 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
+| R-S03 | DEC-0003 | email | 0.917 | bon | 0.8 | 0.117 | non |
+| R-S08 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
+| R-S08 | DEC-0004 | email | 0.842 | excellent | 0.9 | 0.058 | non |
+| R-S08 | DEC-0005 | appel | 1.000 | bon | 0.8 | 0.200 | oui (=) |
+| R-S08 | DEC-0006 | email | 1.000 | bon | 0.8 | 0.200 | oui (=) |
+| R-S14 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
+| R-S14 | DEC-0004 | appel | 0.917 | bon | 0.8 | 0.117 | non |
+| R-S14 | DEC-0004 | email | 0.817 | bon | 0.8 | 0.017 | non |
+| R-S14 | DEC-0007 | email | 0.885 | bon | 0.8 | 0.085 | non |
+| R-S14 | DEC-0008 | email | 0.969 | bon | 0.8 | 0.169 | non |
+| R-S14 | DEC-0009 | email | 0.958 | acceptable | 0.7 | 0.258 | oui |
+| R-S14 | DEC-0010 | email | 1.000 | acceptable | 0.7 | 0.300 | oui |
+| R-S14 | DEC-0012 | email | 1.000 | bon | 0.8 | 0.200 | oui (=) |
+
+**Exclu :** R-S14 / DEC-0011 / email (source = gabarit, pas de LLM).
 
 ### Paragraphe d'analyse
 
-*(à remplir par Aya après le test)*
+**Textes comparés :** 14 (15 exécutés − 1 gabarit).
+**Seuil d'acceptation :** 20 % de 14 = 2.8 ≈ 3 textes.
+
+**Comptage :**
+- Écart **> 0.2 (strict)** : 2 textes (DEC-0009, DEC-0010) → **14.3 %**
+- Écart **≥ 0.2 (inclusif)** : 5 textes (+ DEC-0005, DEC-0006, DEC-0012) → **35.7 %**
+
+**Verdict retenu : FAIL.** Interprétation inclusive (`≥ 0.2`) — les 3 textes à exactement 0.200 ont un `code_score = 1.000` (« parfait ») mais un jugement Claude `bon` (0.8, pas excellent). C'est un changement de catégorie, pas une nuance. Retenir `>` reviendrait à choisir l'interprétation qui sauve le test.
+
+**Confirmation indépendante :** Claude attribue `quality = 7.0 / 10` à l'ensemble, alors que le code donne ≈ 0.95. L'écart est réel. **L'indicateur linguistique est trop généreux** ; il doit être ajusté avant l'expérience complète à 15 scénarios.
+
+**Défaut séparé (hors comparaison) :** DEC-0011 (R-S14, gabarit) reçoit **1.000 (parfait)** du code mais Claude le juge « faible » et « illisible » (`« 0.0 alertes »`, `« Volvo_FH_001 »`). Ce n'est pas un défaut du LLM mais du **gabarit de repli** — à corriger séparément.
 
 ## 8. Limites et hypothèses à écrire honnêtement dans le rapport
 
