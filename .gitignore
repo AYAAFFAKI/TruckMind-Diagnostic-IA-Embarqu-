@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 experiments/simulateur/resultats_experiences/
+experiments/simulateur_v4_baseline/
+
 main/data/
 main/knowledge/*.db
 uploads/
