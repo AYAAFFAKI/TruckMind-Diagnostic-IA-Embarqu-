@@ -56,22 +56,113 @@ def llm_disponible() -> bool:
     return bool(os.getenv("GROQ_API_KEY"))
 
 
-def appeler_llm(systeme: str, utilisateur: str, temperature=0.2, max_tokens=900, modele=None) -> str:
+# ───────────────────────── Robustesse : délai, 429, coupe-circuit (v5) ─────────────────────────
+# Constat v4 : un texte a pris 531 s (retry automatique du SDK sur un 429 + « retry-after » long).
+# En v5 : AUCUN retry caché du SDK (max_retries=0), délai dur par appel, une seule attente courte sur 429,
+# sinon repli immédiat sur le gabarit ; après 2 échecs de suite, le LLM est coupé pendant quelques minutes.
+TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "30"))
+RETRY_AFTER_MAX_S = float(os.getenv("LLM_RETRY_AFTER_MAX_S", "20"))   # on n'attend un 429 que s'il demande ≤ cette durée
+INTERVALLE_MIN_S = float(os.getenv("LLM_INTERVALLE_MIN_S", "0"))      # pause minimale entre 2 appels (0 = aucune)
+COUPE_APRES_ECHECS = int(os.getenv("LLM_COUPE_APRES_ECHECS", "2"))
+COUPE_DUREE_S = float(os.getenv("LLM_COUPE_DUREE_S", "180"))
+
+
+class LLMIndisponible(RuntimeError):
+    """Le LLM n'a pas répondu à temps ou a refusé : l'appelant doit retomber sur le gabarit. `raison` est loguée."""
+    def __init__(self, raison, detail=""):
+        super().__init__(f"{raison}: {detail}" if detail else raison)
+        self.raison = raison
+
+
+_etat = {"echecs": 0, "coupe_jusqua": 0.0, "dernier_appel": 0.0}
+
+
+def reinitialiser_robustesse():
+    _etat.update({"echecs": 0, "coupe_jusqua": 0.0, "dernier_appel": 0.0})
+
+
+def _retry_after_s(exc):
+    """Durée demandée par l'API (en-tête retry-after), ou None."""
+    try:
+        h = getattr(getattr(exc, "response", None), "headers", None) or {}
+        v = h.get("retry-after") or h.get("Retry-After")
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _est_429(exc):
+    return type(exc).__name__ == "RateLimitError" or getattr(exc, "status_code", None) == 429
+
+
+def _appel_groq(systeme, utilisateur, temperature, max_tokens, modele, cle):
+    """Un seul appel réseau, SANS retry caché. → (texte, modèle_renvoyé_par_l_API)"""
+    try:
+        from langchain_groq import ChatGroq
+        llm = ChatGroq(model=modele, temperature=temperature, max_tokens=max_tokens, api_key=cle,
+                       timeout=TIMEOUT_S, max_retries=0)
+        rep = llm.invoke([("system", systeme), ("human", utilisateur)])
+        meta = getattr(rep, "response_metadata", None) or {}
+        return rep.content, meta.get("model_name") or meta.get("model")
+    except ImportError:
+        from groq import Groq
+        rep = Groq(api_key=cle, timeout=TIMEOUT_S, max_retries=0).chat.completions.create(
+            model=modele, temperature=temperature, max_tokens=max_tokens,
+            messages=[{"role": "system", "content": systeme}, {"role": "user", "content": utilisateur}])
+        return rep.choices[0].message.content, getattr(rep, "model", None)
+
+
+def appeler_llm_detail(systeme: str, utilisateur: str, temperature=0.2, max_tokens=900, modele=None):
+    """→ (texte, {"modele_reponse", "duree_s", "tentatives"}). Lève LLMIndisponible (raison : coupe_circuit, rate_limit, timeout, erreur_api)."""
+    import random
+    import time
     cle = os.getenv("GROQ_API_KEY")
     if not cle:
         raise RuntimeError("GROQ_API_KEY absente")
+    if time.monotonic() < _etat["coupe_jusqua"]:
+        raise LLMIndisponible("coupe_circuit", f"LLM coupé encore {_etat['coupe_jusqua'] - time.monotonic():.0f} s")
     utilisateur = utilisateur + "\n\n/no_think"          # Qwen3 : pas de raisonnement dans la sortie
-    try:
-        from langchain_groq import ChatGroq
-        llm = ChatGroq(model=modele or MODELE, temperature=temperature, max_tokens=max_tokens, api_key=cle)
-        texte = llm.invoke([("system", systeme), ("human", utilisateur)]).content
-    except ImportError:
-        from groq import Groq
-        rep = Groq(api_key=cle).chat.completions.create(
-            model=modele or MODELE, temperature=temperature, max_tokens=max_tokens,
-            messages=[{"role": "system", "content": systeme}, {"role": "user", "content": utilisateur}])
-        texte = rep.choices[0].message.content
-    return re.sub(r"<think>.*?</think>", "", texte, flags=re.S).strip()
+    modele = modele or MODELE
+    t0 = time.monotonic()
+    tentatives = 0
+    while True:
+        attente = _etat["dernier_appel"] + INTERVALLE_MIN_S - time.monotonic()
+        if attente > 0:
+            time.sleep(attente)
+        tentatives += 1
+        _etat["dernier_appel"] = time.monotonic()
+        try:
+            texte, mod_rep = _appel_groq(systeme, utilisateur, temperature, max_tokens, modele, cle)
+            _etat["echecs"] = 0
+            texte = re.sub(r"<think>.*?</think>", "", texte, flags=re.S).strip()
+            return texte, {"modele_reponse": mod_rep, "duree_s": round(time.monotonic() - t0, 3), "tentatives": tentatives}
+        except Exception as e:                                   # noqa: BLE001
+            if _est_429(e) and tentatives == 1:
+                ra = _retry_after_s(e)
+                if ra is not None and ra <= RETRY_AFTER_MAX_S:
+                    time.sleep(ra + random.uniform(0, 1.0))      # une seule attente courte, avec jitter
+                    continue
+            nom = type(e).__name__
+            raison = "rate_limit" if _est_429(e) else ("timeout" if "Timeout" in nom or "timed out" in str(e).lower() else "erreur_api")
+            _etat["echecs"] += 1
+            if _etat["echecs"] >= COUPE_APRES_ECHECS:
+                _etat["coupe_jusqua"] = time.monotonic() + COUPE_DUREE_S
+            raise LLMIndisponible(raison, f"{nom}: {str(e)[:160]}") from e
+
+
+def appeler_llm(systeme: str, utilisateur: str, temperature=0.2, max_tokens=900, modele=None) -> str:
+    """Point d'entrée unique (les tests le remplacent par un faux LLM). Les métadonnées de l'appel
+    (modèle réellement renvoyé par l'API, durée, tentatives) sont déposées dans `_etat["meta"]`."""
+    texte, meta = appeler_llm_detail(systeme, utilisateur, temperature, max_tokens, modele)
+    _etat["meta"] = meta
+    return texte
+
+
+def _appeler_avec_meta(systeme, utilisateur, **kw):
+    """Appelle `appeler_llm` et renvoie (texte, meta). meta vide si `appeler_llm` a été remplacé (tests)."""
+    _etat["meta"] = {}
+    texte = appeler_llm(systeme, utilisateur, **kw)
+    return texte, dict(_etat.get("meta") or {})
 
 
 # ───────────────────────── Préparation du JSON pour le LLM ─────────────────────────
@@ -119,24 +210,58 @@ def _fmt(n):
     return f"{n:,.0f}".replace(",", " ")
 
 
+def nom_affiche(camion: str) -> str:
+    """Nom lisible du camion pour un humain : « Volvo_FH_001 » → « Volvo FH 001 »."""
+    return camion.replace("_", " ")
+
+
+def _valeur(v, unite):
+    """Valeur lisible : entier sans « .0 », 1 décimale sinon ; accord de « alertes » (0 ou 1 → singulier)."""
+    if v is None:
+        return "non précisée"
+    if isinstance(v, (int, float)) and abs(v - round(v)) < 1e-9:
+        txt = str(int(round(v)))
+        u = unite or ""
+        if u in ("alertes", "ouvertures") and abs(v) <= 1:
+            u = u[:-1]
+    else:
+        txt = f"{v:.1f}" if isinstance(v, (int, float)) else str(v)
+        u = unite or ""
+    return f"{txt} {u}".strip()
+
+
 def _gabarit_email(a):
+    nom = nom_affiche(a["camion"])
+    val = _valeur(a["valeur_mesuree"], a["unite"])
     i = a.get("impact") or {}
+    heure = a["timestamp"][11:16]
+    if a.get("evenement") == "RESOLU":
+        # Clôture : on informe du retour à la normale. Aucune consigne d'urgence ni « action recommandée » de l'alerte.
+        duree = a.get("duree_alerte_min")
+        phrase = f"{a['regle_nom']} sur {nom} : situation revenue à la normale (alerte levée)."
+        if duree is not None:
+            phrase = phrase[:-1] + f" après {_fmt(duree)} min."
+        corps = ["Bonjour,", "", phrase, "", "Données clés :",
+                 f"- {a['capteur']} : {val} (valeur actuelle)",
+                 f"- Seuil de l'alerte : {a['seuil_depasse']}",
+                 f"- Heure : {heure}", "",
+                 "Aucune action requise pour cette alerte.", "", "TruckMind — Surveillance de flotte"]
+        return {"objet": f"[INFO] {nom} — {a['regle_nom']} : alerte levée ({val})", "corps": "\n".join(corps)}
     corps = ["Bonjour,", "",
-             f"{a['regle_nom']} sur {a['camion']} ({a['evenement'].lower()}).", "", "Données clés :",
-             f"- {a['capteur']} : {a['valeur_mesuree']} {a['unite']} (seuil : {a['seuil_depasse']})",
-             f"- Heure : {a['timestamp'][11:16]}"]
+             f"{a['regle_nom']} sur {nom} ({a['evenement'].lower()}).", "", "Données clés :",
+             f"- {a['capteur']} : {val} (seuil : {a['seuil_depasse']})",
+             f"- Heure : {heure}"]
     if i.get("details"):
         corps += ["", "Impact :"] + [f"- {x}" for x in i["details"][:3]]
     corps += ["", "Action recommandée :", f"- {a['action_recommandee']}"]
     if a.get("appel_apres_min"):
         corps.append(f"Sans prise en charge sous {a['appel_apres_min']} min, un appel automatique sera déclenché.")
     corps += ["", "TruckMind — Surveillance de flotte"]
-    return {"objet": f"[{a['niveau']}] {a['camion']} — {a['regle_nom']} ({a['valeur_mesuree']} {a['unite']})",
-            "corps": "\n".join(corps)}
+    return {"objet": f"[{a['niveau']}] {nom} — {a['regle_nom']} ({val})", "corps": "\n".join(corps)}
 
 
 def _gabarit_appel(a):
-    t = f"Alerte critique, {a['camion'].replace('_', ' ')}. {a['regle_nom']} : {a['valeur_mesuree']} {a['unite']}. "
+    t = f"Alerte critique, {nom_affiche(a['camion'])}. {a['regle_nom']} : {_valeur(a['valeur_mesuree'], a['unite'])}. "
     if a.get("evenement") == "APPEL_ESCALADE":
         t += f"L'alerte envoyée par e-mail n'est pas prise en charge depuis {round(a.get('alerte_initiale_il_y_a_min', 0))} minutes. "
         if a.get("tentative_appel", 1) >= 2:
@@ -149,11 +274,11 @@ def _gabarit_appel(a):
 def generer_email(alerte: dict, utiliser_llm=True, modele=None, systeme=None) -> dict:
     """→ {"objet", "corps", "source": "llm" | "gabarit", "brut": texte brut du LLM}"""
     if utiliser_llm and llm_disponible():
-        brut = appeler_llm(systeme or SYSTEME_EMAIL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), modele=modele)
+        brut, meta = _appeler_avec_meta(systeme or SYSTEME_EMAIL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), modele=modele)
         j = _json_depuis_texte(brut)
         if j and "objet" in j and "corps" in j:
-            return {"objet": j["objet"], "corps": j["corps"], "source": "llm", "brut": brut}
-        return {"objet": f"[{alerte['niveau']}] {alerte['camion']}", "corps": brut, "source": "llm (JSON invalide)", "brut": brut}
+            return {"objet": j["objet"], "corps": j["corps"], "source": "llm", "brut": brut, **meta}
+        return {"objet": f"[{alerte['niveau']}] {nom_affiche(alerte['camion'])}", "corps": brut, "source": "llm (JSON invalide)", "brut": brut, **meta}
     g = _gabarit_email(alerte)
     return {**g, "source": "gabarit", "brut": ""}
 
@@ -161,8 +286,8 @@ def generer_email(alerte: dict, utiliser_llm=True, modele=None, systeme=None) ->
 def generer_appel(alerte: dict, utiliser_llm=True, modele=None, systeme=None) -> dict:
     """→ {"script", "source", "brut"}"""
     if utiliser_llm and llm_disponible():
-        brut = appeler_llm(systeme or SYSTEME_APPEL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), max_tokens=300, modele=modele)
-        return {"script": brut.strip().strip('"'), "source": "llm", "brut": brut}
+        brut, meta = _appeler_avec_meta(systeme or SYSTEME_APPEL, "Alerte (JSON) :\n" + json.dumps(alerte_pour_llm(alerte), ensure_ascii=False, indent=1), max_tokens=300, modele=modele)
+        return {"script": brut.strip().strip('"'), "source": "llm", "brut": brut, **meta}
     return {"script": _gabarit_appel(alerte), "source": "gabarit", "brut": ""}
 
 

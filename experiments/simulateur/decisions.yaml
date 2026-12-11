@@ -48,8 +48,16 @@ sans_regle:
 #   clarte     : format respecté et informations essentielles présentes (fraction de contrôles réussis)
 #   pertinence : camion, règle/capteur et angle du destinataire (maintenance / logistique / finance) présents
 #   fiabilite  : 50 % ancrage du texte dans le JSON (aucun chiffre inventé) + 50 % confirmation du capteur
+#   adequation (v5) : le texte est-il PROPORTIONNÉ au contexte ? ton adapté à la gravité, état cohérent (une clôture ne donne pas
+#                     d'ordre d'urgence), valeurs lisibles (« 2 alertes », pas « 2.0 alertes »), faits obligatoires, action conforme à la règle.
+#   Un contrôle BLOQUANT raté (ton, état, action de clôture, valeurs lisibles) PLAFONNE la note globale à `plafond_defaut` :
+#   un défaut explicite ne peut pas être noyé dans la moyenne. 0,65 est volontairement entre seuil_qualite_envoi (0,60)
+#   et seuil_regeneration (0,70) : un texte LLM défectueux est RÉGÉNÉRÉ puis remplacé par le gabarit, mais un WARNING n'est pas bloqué
+#   pour autant. Ces valeurs sont des HYPOTHÈSES ; elles se règlent ici, jamais dans decision.py.
 qualite:
-  poids: {urgence: 0.30, clarte: 0.25, pertinence: 0.20, fiabilite: 0.25}
+  poids: {urgence: 0.30, clarte: 0.25, pertinence: 0.20, fiabilite: 0.25}   # v4 (4 dimensions) : conservé, utilisé si adequation.actif = false
+  poids_v5: {urgence: 0.15, clarte: 0.20, pertinence: 0.20, fiabilite: 0.20, adequation: 0.25}   # v5 (5 dimensions, somme = 1)
+  adequation: {actif: true, plafond_defaut: 0.65}
   poids_fiabilite: {ancrage: 0.5, confirmation: 0.5}
   confirmation_steps: 3        # nombre de lectures consécutives qui rend une source « confirmée » (3 × 30 s)
   seuil_regeneration: 0.70     # texte LLM en dessous → on régénère

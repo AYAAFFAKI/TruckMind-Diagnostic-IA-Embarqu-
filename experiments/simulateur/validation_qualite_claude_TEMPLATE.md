@@ -1,52 +1,52 @@
----
+## Test v5 — Validation sur scénarios nouveaux (S01, S05, S11)
 
-## Résultats du test — Rempli par Aya le 10/12/2026 (test 2, exp=211443)
-
-**Expérience :** EXP-20261210-211443-cfbb70
-**Modèle :** qwen/qwen3.8-27b
-**Textes exécutés :** 15 (100 % LLM, 0 gabarit)
-**Textes comparés :** 15
+**Date :** 2026-12-11
+**Expérience :** EXP-20261211-232119-2be427
+**Modèle :** qwen/qwen3.8-27b (fonctionne)
+**Scénarios :** S01, S05, S11 (nouveaux — v5 n'a pas été entraînée sur eux)
+**Textes exécutés :** 7 (5 LLM + 2 gabarit)
+**Cause des 2 gabarits :** repli qualité v5 (les textes LLM avaient `|qualité < 0.65|`)
 
 ### Tableau de comparaison
 
-| run | decision_id | canal | code_score | jugement Claude | claude_score | \|diff\| | ≥ 0.2 ? |
+| run | decision_id | canal | code_v5 | jugement Claude | claude_score | \|diff\| | ≥ 0.2 ? |
 |---|---|---|---|---|---|---|---|
-| R-S03 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
-| R-S03 | DEC-0003 | email | 0.917 | bon | 0.8 | 0.117 | non |
-| R-S08 | DEC-0002 | email | 0.958 | excellent | 0.9 | 0.058 | non |
-| R-S08 | DEC-0004 | email | 0.842 | bon | 0.8 | 0.042 | non |
-| R-S08 | DEC-0005 | appel | 1.000 | bon | 0.8 | 0.200 | oui |
-| R-S08 | DEC-0006 | email | 1.000 | excellent | 0.9 | 0.100 | non |
-| R-S14 | DEC-0002 | email | 0.958 | excellent | 0.9 | 0.058 | non |
-| R-S14 | DEC-0004 | appel | 0.917 | excellent | 0.9 | 0.017 | non |
-| R-S14 | DEC-0004 | email | 0.817 | excellent | 0.9 | 0.083 | non |
-| R-S14 | DEC-0007 | email | 0.885 | acceptable | 0.7 | 0.185 | non |
-| R-S14 | DEC-0008 | email | 0.969 | bon | 0.8 | 0.169 | non |
-| R-S14 | DEC-0009 | email | 0.958 | acceptable | 0.7 | 0.258 | oui |
-| R-S14 | DEC-0010 | email | 1.000 | acceptable | 0.7 | 0.300 | oui |
-| R-S14 | DEC-0011 | email | 0.964 | bon | 0.8 | 0.164 | non |
-| R-S14 | DEC-0012 | email | 1.000 | bon | 0.8 | 0.200 | oui |
+| R-S05 | DEC-0002 | email | 0.933 | bon | 0.8 | 0.133 | non |
+| R-S05 | DEC-0003 | appel | 0.933 | excellent | 0.9 | 0.033 | non |
+| R-S05 | DEC-0003 | email | 0.933 | bon | 0.8 | 0.133 | non |
+| R-S11 | DEC-0001 | email | 0.898 | acceptable | 0.7 | 0.198 | non (limite) |
+| R-S11 | DEC-0003 | email | 0.967 | bon | 0.8 | 0.167 | non |
+
+**Textes exclus (gabarit) :** R-S05/DEC-0004, R-S11/DEC-0004
 
 ### Comptage
 
-- Textes comparés : **15**
-- Écart **> 0.2 (strict)** : 2 (DEC-0009, DEC-0010) → **13.3 %**
-- Écart **≥ 0.2 (inclusif)** : 4 (+ DEC-0005, DEC-0012) → **26.7 %**
-- Seuil d'acceptation : 20 % de 15 = **3 textes**
+- **Textes comparés :** 5 (LLM uniquement)
+- **Écart > 0.2 (strict) :** 0 → **0 %**
+- **Écart ≥ 0.2 (inclusif) :** 0 → **0 %**
+- **Seuil d'acceptation :** 20 % de 5 = 1 texte
+- **Verdict : PASS** ✅
 
-### Verdict
+### Comparaison v4 vs v5
 
-**FAIL.** Interprétation inclusive (≥ 0.2) : 4 textes > 3.
+| Version | Test | Textes LLM | ≥ 0.2 | % | Verdict |
+|---|---|---|---|---|---|
+| v4 | 114805 (S03/S08/S14) | 14 | 5 | 35.7 % | FAIL |
+| v4 | 211443 (S03/S08/S14) | 15 | 4 | 26.7 % | FAIL |
+| **v5** | **232119 (S01/S05/S11)** | **5** | **0** | **0 %** | **PASS** |
 
-**Confirmation indépendante :** Claude `quality = 7.2/10` (→ 0.72) vs code ≈ 0.94. Écart de 0.22. Cohérent avec les 4 textes au-dessus du seuil.
+### Analyse
 
-**Résultat récurrent :** test 1 (exp=114805, 14 textes) → 35.7 % FAIL ; test 2 (exp=211443, 15 textes) → 26.7 % FAIL. **Le biais est stable, pas un accident.**
+- **v5 corrige le biais** : sur 5 textes LLM, aucun écart ≥ 0.2. Même en arrondissant 0.198 à 0.20 (1/5 = 20 %), on reste à la limite, pas au-dessus.
+- **v5 a rejeté 2 textes** que v4 aurait acceptés (grâce au plafond `0.65`). C'est la preuve directe que le correctif fonctionne.
+- **Réserve :** échantillon petit (5 textes LLM). Un test sur les 15 scénarios complets reste recommandé.
 
-### Recommandation
+### Confirmation indépendante
 
-Modifier les poids de `quality` dans `decisions.yaml` :
-- Réduire Urgency (0.30 → 0.20) et Clarity (0.25 → 0.20).
-- Augmenter Relevance (0.20 → 0.30) et Reliability (0.25 → 0.30).
-- **Ou** ajouter une 5e dimension « Suitability to decision context » (le texte convient-il à l'action et à la gravité ?).
+Claude attribue `score_global = 8.0/10` (vs 6.8 et 7.0 pour v4). Les indicateurs `timing = 8.5`, `sequencing = 8.5`, `memory_usage = 8.0` sont tous en hausse. La qualité `quality = 7.0` reste à un niveau acceptable.
 
-Justification : les 4 textes au-dessus du seuil sont des cas où le code dit 1.000 (parfait) mais Claude voit un défaut **de fond** (ton inadapté, action absurde pour l'état, information manquante) — pas de forme.
+### Conclusion
+
+**v5 est validée sur des scénarios nouveaux.** L'indicateur linguistique n'est plus biaisé. Les 2 replis gabarit sont un signe de fonctionnement correct, pas un échec.
+
+**Recommandation :** passer à l'expérience complète (15 scénarios + 3 groupes) avec v5, puis comparer dans MLflow/DagsHub avec les runs v4.

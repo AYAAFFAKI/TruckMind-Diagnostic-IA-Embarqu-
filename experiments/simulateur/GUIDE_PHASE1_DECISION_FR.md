@@ -103,6 +103,7 @@ experience.py ──► resultats.json  +  prompt_claude.md  ──► Claude �
 | E | Notebook + cellule unique d'évaluation | test 13 |
 | F | MLflow / DagsHub (expérience et évaluation dans le même run) | test 14 |
 | — | Non-régression du banc d'essai existant | test 16 |
+| v5 | Qualité à 5 dimensions + plafond de défauts (`qualite_contexte.py`), gabarits de clôture corrigés, LLM robuste (429, délai, coupe-circuit), `rescorer_textes.py`, `tests_qualite_v5.py` | voir `CHANGELOG_v5.md` |
 | v4 | Comparaison A contre B (§7bis) ; préparation du test Groq et de la validation de la qualité (§7ter) ; ordre de la Phase 4 figé (§9) | rejeu des chiffres, 19/19 |
 
 ---
@@ -370,7 +371,7 @@ jupyter notebook experience_decision.ipynb
 
 1. **Dézipper** dans `experiments\` (le dossier `simulateur` est remplacé/complété ; sauvegardez avant). Vérifiez que votre `.env` n'est pas écrasé (il n'est pas dans le zip).
 2. **`python tests_decision.py`** : doit afficher `19/19 tests réussis` (≈ 10 s, sans réseau ni LLM).
-3. **Notebook** : cellules 1 → 6. **Avant un essai Groq**, vérifiez `LLM_MODEL` dans le `.env` : `qwen/qwen3.8-27b` **n'existe pas** ; utilisez `qwen/qwen3-32b` (ou `llama-3.3-70b-versatile`). La cellule **4bis** impose `qwen/qwen3-32b` (variable `MODELE_TEST`) sans toucher au `.env`. Entrée à la question de la clé Groq = gabarits (gratuit, reproductible). Avec une clé : mettre `GROUPES = False` pour un premier essai (15 runs).
+3. **Notebook** : cellules 1 → 6. **Avant un essai Groq**, vérifiez `LLM_MODEL` dans le `.env`. **Correction v5 :** `qwen/qwen3.8-27b` **a fonctionné** lors du test d'Aya (le guide v4 le disait inexistant à tort). Le modèle réellement servi est maintenant enregistré dans chaque texte (`modele_reponse`) : fiez-vous à ce champ, pas au nom demandé. La cellule **4bis** impose `MODELE_TEST` (modifiable) sans toucher au `.env`. Entrée à la question de la clé Groq = gabarits (gratuit, reproductible). Avec une clé : mettre `GROUPES = False` pour un premier essai (15 runs).
 3bis. **Test Groq (cellule 4bis)** : 3 scénarios (`SCENARIOS_TEST`, modifiable), dossier `resultats_experiences\EXP-GROQ-TEST\`. Si la clé est absente, rien n'est lancé. Si le LLM échoue, la cellule **affiche** le nombre de textes retombés sur le gabarit, la **cause** de chaque erreur et des pistes, et prévient qu'il ne s'agit pas d'un test Groq valide. Elle affiche aussi le tableau des `code_score` par texte (à recopier dans le gabarit de validation ; Claude ne les voit pas). Envoyez ensuite le `prompt_claude.md` de **ce** dossier (prompt du test réduit, voir §4.4).
 4. **Envoyez `prompt_claude.md`** (dossier `resultats_experiences\EXP-…\`) **en entier** à Claude.
 5. **Collez** le bloc JSON de la réponse dans la **cellule unique** d'évaluation, exécutez.
@@ -491,7 +492,11 @@ Avec un trajet plus long, B envoie lui aussi l'e-mail de clôture. Les règles o
 
 ## 7ter — Validation du score de qualité contre Claude (à remplir par Aya)
 
-**Statut : préparation seulement.** Rien dans cette section n'a été mesuré avec Groq ; les tableaux ci-dessous sont **vides** et seront remplis après le test.
+**Statut v5 : premier test réalisé par Aya, l'indicateur v4 jugé insuffisant ; correctif v5 écrit, PAS ENCORE VALIDÉ.**
+
+Résultat du premier test (S03, S08, S14 ; 15 textes, dont 14 écrits par le LLM `qwen/qwen3.8-27b` et 1 gabarit de repli après un 429) : écart `|code − Claude|` > 0,2 pour 2/14 = 14,3 % (lecture stricte du critère fixé d'avance : PASS) et ≥ 0,2 pour 5/14 = 35,7 % (lecture inclusive : FAIL). **Rapporter les deux lectures.** Aya a retenu la lecture inclusive après avoir vu les chiffres, ce qui est un choix a posteriori à signaler dans le rapport. Les cinq écarts vont tous dans le même sens (le code est plus généreux que Claude), ce qui justifie le correctif plus que le seuil lui-même. Échantillon : 14 textes, un seul évaluateur : **indicatif**.
+
+Pourquoi redistribuer les poids ne suffit pas : un texte à 1,0 sur les 4 dimensions garde 1,0 quels que soient les poids. Le correctif v5 ajoute une 5e dimension **Adéquation au contexte** et un **plafond** (`plafond_defaut` = 0,65) quand un défaut explicite est détecté (voir `CHANGELOG_v5.md`). Les règles v5 ont été écrites après avoir vu ces textes : les recalculer sur eux est un test de non-régression (`rescorer_textes.py`), **pas une validation**. Validation = nouveaux scénarios (par ex. `S01`, `S05`, `S11`) + nouveau jugement de Claude, avec la v5 active.
 
 **Vérification du chemin Groq sans vraie clé (une ligne) :** avec une clé factice, `utiliser_llm=True` s'active, l'exception est interceptée, 15 textes sur 15 retombent sur le gabarit et l'erreur est enregistrée (`essais[].erreur`) puis **affichée** par la cellule 4bis avec sa cause ; dans l'environnement de vérification la bibliothèque `groq` était absente, l'erreur observée était donc `ModuleNotFoundError` et non un refus d'authentification (même chemin de repli ; le chemin « mauvais texte → régénération → gabarit » et la panne d'API sont couverts par `test_llm_simule_regeneration_et_repli`).
 
@@ -517,44 +522,16 @@ Avec un trajet plus long, B envoie lui aussi l'e-mail de clôture. Les règles o
 
 ### Le tableau
 
-| run | decision_id | canal | code_score | jugement Claude | claude_score | \|diff\| | > 0.2 ? |
-|---|---|---|---|---|---|---|---|
-| R-S03 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
-| R-S03 | DEC-0003 | email | 0.917 | bon | 0.8 | 0.117 | non |
-| R-S08 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
-| R-S08 | DEC-0004 | email | 0.842 | excellent | 0.9 | 0.058 | non |
-| R-S08 | DEC-0005 | appel | 1.000 | bon | 0.8 | 0.200 | oui (=) |
-| R-S08 | DEC-0006 | email | 1.000 | bon | 0.8 | 0.200 | oui (=) |
-| R-S14 | DEC-0002 | email | 0.958 | bon | 0.8 | 0.158 | non |
-| R-S14 | DEC-0004 | appel | 0.917 | bon | 0.8 | 0.117 | non |
-| R-S14 | DEC-0004 | email | 0.817 | bon | 0.8 | 0.017 | non |
-| R-S14 | DEC-0007 | email | 0.885 | bon | 0.8 | 0.085 | non |
-| R-S14 | DEC-0008 | email | 0.969 | bon | 0.8 | 0.169 | non |
-| R-S14 | DEC-0009 | email | 0.958 | acceptable | 0.7 | 0.258 | oui |
-| R-S14 | DEC-0010 | email | 1.000 | acceptable | 0.7 | 0.300 | oui |
-| R-S14 | DEC-0012 | email | 1.000 | bon | 0.8 | 0.200 | oui (=) |
-
-**Exclu :** R-S14 / DEC-0011 / email (source = gabarit, pas de LLM).
+*(à remplir par Aya : voir `validation_qualite_claude_TEMPLATE.md`)*
 
 ### Paragraphe d'analyse
 
-**Textes comparés :** 14 (15 exécutés − 1 gabarit).
-**Seuil d'acceptation :** 20 % de 14 = 2.8 ≈ 3 textes.
-
-**Comptage :**
-- Écart **> 0.2 (strict)** : 2 textes (DEC-0009, DEC-0010) → **14.3 %**
-- Écart **≥ 0.2 (inclusif)** : 5 textes (+ DEC-0005, DEC-0006, DEC-0012) → **35.7 %**
-
-**Verdict retenu : FAIL.** Interprétation inclusive (`≥ 0.2`) — les 3 textes à exactement 0.200 ont un `code_score = 1.000` (« parfait ») mais un jugement Claude `bon` (0.8, pas excellent). C'est un changement de catégorie, pas une nuance. Retenir `>` reviendrait à choisir l'interprétation qui sauve le test.
-
-**Confirmation indépendante :** Claude attribue `quality = 7.0 / 10` à l'ensemble, alors que le code donne ≈ 0.95. L'écart est réel. **L'indicateur linguistique est trop généreux** ; il doit être ajusté avant l'expérience complète à 15 scénarios.
-
-**Défaut séparé (hors comparaison) :** DEC-0011 (R-S14, gabarit) reçoit **1.000 (parfait)** du code mais Claude le juge « faible » et « illisible » (`« 0.0 alertes »`, `« Volvo_FH_001 »`). Ce n'est pas un défaut du LLM mais du **gabarit de repli** — à corriger séparément.
+*(à remplir par Aya après le test)*
 
 ## 8. Limites et hypothèses à écrire honnêtement dans le rapport
 
 1. **Données et vérité terrain synthétiques**, définies par nous : un bon résultat prouve la cohérence du système, pas sa performance sur de vrais camions.
-2. **Seuils, poids, délais et coûts = hypothèses** réglables : `seuil_fiabilite` 0,90, `seuil_qualite_envoi` 0,60, poids de qualité, attente max 4 steps, délais d'appel différé (5 / 10 min), anti-répétition 10 min, 2 min entre appels.
+2. **Seuils, poids, délais et coûts = hypothèses** réglables (v5 : `poids_v5`, `plafond_defaut` 0,65, délai LLM 30 s, `retry-after` max 20 s, coupe-circuit 2 échecs / 180 s) : `seuil_fiabilite` 0,90, `seuil_qualite_envoi` 0,60, poids de qualité, attente max 4 steps, délais d'appel différé (5 / 10 min), anti-répétition 10 min, 2 min entre appels.
 3. **La qualité du texte est mesurée par des marqueurs lexicaux et des contrôles de format**, pas par compréhension : un texte LLM très bien écrit mais formulé autrement peut être sous-noté. C'est pourquoi l'évaluation de Claude existe à côté ; confrontez les deux après le premier essai avec Groq.
 4. **Un `WARNING` est notifié après 3 lectures confirmées** (environ 30 s à 1 min de retard par rapport à avant). C'est un choix de conception pour filtrer les capteurs instables ; à valider métier. Les critiques ne sont jamais retardés par ce mécanisme.
 5. **Une seule graine par scénario** : pas de mesure de variance. `executer_experience(seed_decalage=…)` permet de relancer avec d'autres graines.

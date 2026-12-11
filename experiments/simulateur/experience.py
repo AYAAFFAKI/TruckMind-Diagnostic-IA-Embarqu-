@@ -23,6 +23,7 @@ import yaml
 import banc_essai
 import notif_llm
 import planificateur
+import qualite_contexte
 import scenarios as catalogue_scenarios
 from decision import ACTIONS, Decideur, charger_config, controle_config, iso_utc
 from rules_engine import MoteurRegles
@@ -174,7 +175,7 @@ def _lancer(decideur, plan, profil, seed, debut, run_id, type_run, scen_ids, ord
     }
 
 
-def executer_experience(cfg_exp=None, utiliser_llm=False, modele=None, systeme_email=None, systeme_appel=None,
+def _executer_experience_interne(cfg_exp=None, utiliser_llm=False, modele=None, systeme_email=None, systeme_appel=None,
                         prompt_id="defaut", groupes=True, seed_decalage=0, sous_ensemble=None, nom_dossier=None):
     """Rejoue l'expérience complète. → dict « resultat » (schéma 1.0), sans rien écrire sur le disque.
 
@@ -252,6 +253,30 @@ def executer_experience(cfg_exp=None, utiliser_llm=False, modele=None, systeme_e
     return resultat
 
 
+def executer_experience(cfg_exp=None, utiliser_llm=False, modele=None, systeme_email=None, systeme_appel=None,
+                        prompt_id="defaut", groupes=True, seed_decalage=0, sous_ensemble=None, nom_dossier=None):
+    """Même contrat que la v4. En v5, la qualité du texte passe par `qualite_contexte` (5e dimension + plafond de défauts)
+    si decisions.yaml → qualite.adequation.actif = true ; décision.py n'est pas modifié (voir qualite_contexte.py)."""
+    cfg_dec = charger_config()
+    problemes = qualite_contexte.controle_config_v5(cfg_dec)
+    if problemes:
+        raise ValueError("configuration invalide : " + " | ".join(problemes))
+    notif_llm.reinitialiser_robustesse()                       # un coupe-circuit d'un essai précédent ne doit pas fausser celui-ci
+    qualite_contexte.JOURNAL.clear()
+    try:
+        with qualite_contexte.active(cfg_dec) as v5:
+            qualite_contexte.JOURNALISER = v5
+            res = _executer_experience_interne(cfg_exp, utiliser_llm, modele, systeme_email, systeme_appel, prompt_id,
+                                               groupes, seed_decalage, sous_ensemble, nom_dossier)
+        res["configuration"]["qualite_version"] = "v5" if v5 else "v4"
+        if v5:                                                 # alerte derrière chaque texte : sert à recalculer les scores (rescorer_textes.py)
+            res["evenements_textes"] = qualite_contexte.associer(res)
+    finally:
+        qualite_contexte.JOURNALISER = False
+        qualite_contexte.JOURNAL.clear()
+    return res
+
+
 def comparer_ordres(runs):
     """Pour les groupes ayant plusieurs ordres : mêmes alertes, mêmes actions ? Sinon, où l'ordre a changé la décision."""
     par_groupe = defaultdict(list)
@@ -294,6 +319,10 @@ def metriques(resultat):
         m[f"qualite_{dim}_moy"] = round(statistics.mean(v), 4) if v else None
     v = [x["qualite_texte"]["globale"] for x in textes]
     m["qualite_globale_min"] = round(min(v), 4) if v else None
+    v5 = [(x.get("details_qualite") or {}).get("_v5") for x in textes]
+    v5 = [z for z in v5 if z]
+    m["qualite_adequation_moy"] = round(statistics.mean(z["adequation"] for z in v5), 4) if v5 else None
+    m["nb_textes_avec_defaut"] = sum(1 for z in v5 if z["defauts"])
     m["taux_texte_llm"] = round(sum(1 for x in textes if x["texte"]["source"] == "llm") / len(textes), 4) if textes else None
     m["nb_replis_gabarit"] = sum(1 for x in textes for e in x["essais"] if e.get("erreur") == "repli après qualité insuffisante")
     m["nb_regenerations"] = sum(max(0, len(x["essais"]) - 1) for x in textes)
