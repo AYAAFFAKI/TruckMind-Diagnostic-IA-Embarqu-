@@ -4,7 +4,7 @@ __pycache__/
 .ipynb_checkpoints/
 experiments/simulateur/resultats_experiences/
 experiments/simulateur_v4_baseline/
-
+experiments/simulateur_v5_backup/
 main/data/
 main/knowledge/*.db
 uploads/
