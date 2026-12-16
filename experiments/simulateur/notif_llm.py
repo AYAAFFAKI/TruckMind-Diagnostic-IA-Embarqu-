@@ -173,8 +173,8 @@ def alerte_pour_llm(a: dict) -> dict:
     d = {
         "evenement": a["evenement"], "niveau": a["niveau"], "camion": a["camion"],
         "camion_parle": a["camion"].replace("_", " "), "heure": heure,
-        "regle": a["regle_nom"], "domaine": a["domaine"], "capteur": a["capteur"],
-        "valeur_mesuree": a["valeur_mesuree"], "unite": a["unite"], "seuil_depasse": a["seuil_depasse"],
+        "regle": a["regle_nom"], "domaine": a["domaine"], "capteur": libelle_capteur(a["capteur"]),
+        "valeur_mesuree": a["valeur_mesuree"], "unite": a["unite"], "seuil_depasse": seuil_lisible(a),
         "description_technique": a["description_technique"], "action_recommandee": a["action_recommandee"],
         "destinataires": a["destinataires"], "appel_apres_min": a.get("appel_apres_min"),
         "contexte": {
@@ -203,6 +203,59 @@ def _json_depuis_texte(t: str):
         return json.loads(t[deb:fin + 1])
     except json.JSONDecodeError:
         return None
+
+
+# ───────────────────────── Libellés lisibles (v5.1) ─────────────────────────
+# Les clés techniques des capteurs (« temperature_moteur », « charge_t »…) ne doivent jamais apparaître dans un texte envoyé
+# à un humain. Chaque `capteur` de rules.yaml a ici un libellé ; test_v51 vérifie qu'aucun capteur n'est oublié.
+LIBELLES_CAPTEURS = {
+    "temperature_moteur": "Température moteur",
+    "temperature_freins": "Température des freins",
+    "pression_pneus": "Pression des pneus",
+    "etat_batterie": "Niveau de la batterie",
+    "temperature_cargaison": "Température de la cargaison",
+    "marge_livraison_min": "Marge avant l'heure limite de livraison",
+    "charge_t": "Charge transportée",
+    "ecart_carburant_l": "Perte de carburant inexpliquée",
+    "ecart_trajet_km": "Écart avec l'itinéraire prévu",
+    "vitesse": "Vitesse du camion",
+    "niveaux_vibration": "Indice de vibration",
+    "freins_usure_percent": "Usure des freins",
+    "alertes_critiques_actives": "Alertes critiques ouvertes",
+    "reouvertures_alerte": "Réouvertures de l'alerte",
+}
+
+
+def libelle_capteur(cle) -> str:
+    """Libellé lisible d'un capteur. Capteur inconnu : la clé sans « _ » (jamais la clé technique brute)."""
+    if cle in LIBELLES_CAPTEURS:
+        return LIBELLES_CAPTEURS[cle]
+    t = str(cle or "").replace("_", " ").strip()
+    return (t[:1].upper() + t[1:]) if t else "Mesure"
+
+
+def _limite_legale_t():
+    """Limite légale de charge (t), lue comme le fait config_metier (LIMITE_LEGALE_T du .env, sinon 36). None si illisible."""
+    try:
+        import config_metier
+        return float(config_metier._env("LIMITE_LEGALE_T", 36.0))
+    except Exception:
+        return None
+
+
+_RE_LIMITE_SANS_VALEUR = re.compile(r"limite légale(?! de \d)")
+
+
+def seuil_lisible(a: dict):
+    """Seuil à afficher. « > limite légale » devient « > limite légale de 36 t » (valeur du .env) : un chiffre vérifiable.
+    Les autres seuils sont déjà chiffrés dans rules.yaml ou n'ont pas de valeur dans l'alerte (ils restent tels quels)."""
+    s = a.get("seuil_depasse")
+    if not isinstance(s, str):
+        return s
+    lim = _limite_legale_t()
+    if lim is None:
+        return s
+    return _RE_LIMITE_SANS_VALEUR.sub("limite légale de " + _valeur(lim, "t"), s)
 
 
 # ───────────────────────── Gabarits (secours sans LLM) ─────────────────────────
@@ -242,14 +295,14 @@ def _gabarit_email(a):
         if duree is not None:
             phrase = phrase[:-1] + f" après {_fmt(duree)} min."
         corps = ["Bonjour,", "", phrase, "", "Données clés :",
-                 f"- {a['capteur']} : {val} (valeur actuelle)",
-                 f"- Seuil de l'alerte : {a['seuil_depasse']}",
+                 f"- {libelle_capteur(a['capteur'])} : {val} (valeur actuelle)",
+                 f"- Seuil de l'alerte : {seuil_lisible(a)}",
                  f"- Heure : {heure}", "",
                  "Aucune action requise pour cette alerte.", "", "TruckMind — Surveillance de flotte"]
         return {"objet": f"[INFO] {nom} — {a['regle_nom']} : alerte levée ({val})", "corps": "\n".join(corps)}
     corps = ["Bonjour,", "",
              f"{a['regle_nom']} sur {nom} ({a['evenement'].lower()}).", "", "Données clés :",
-             f"- {a['capteur']} : {val} (seuil : {a['seuil_depasse']})",
+             f"- {libelle_capteur(a['capteur'])} : {val} (seuil : {seuil_lisible(a)})",
              f"- Heure : {heure}"]
     if i.get("details"):
         corps += ["", "Impact :"] + [f"- {x}" for x in i["details"][:3]]

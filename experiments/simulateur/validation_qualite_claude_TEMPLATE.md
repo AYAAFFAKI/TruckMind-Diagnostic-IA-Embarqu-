@@ -1,52 +1,47 @@
-## Test v5 — Validation sur scénarios nouveaux (S01, S05, S11)
+---
 
-**Date :** 2026-12-11
-**Expérience :** EXP-20261211-232119-2be427
-**Modèle :** qwen/qwen3.8-27b (fonctionne)
-**Scénarios :** S01, S05, S11 (nouveaux — v5 n'a pas été entraînée sur eux)
-**Textes exécutés :** 7 (5 LLM + 2 gabarit)
-**Cause des 2 gabarits :** repli qualité v5 (les textes LLM avaient `|qualité < 0.65|`)
+## Test v5.1 — Expérience complète (15 scénarios + 3 groupes)
 
-### Tableau de comparaison
+**Expérience :** EXP-20261212-130111-2be427
+**Modèle :** qwen/qwen3.8-27b
+**Runs :** 20 (15 seuls + 5 ordres de groupes)
+**Textes :** 86 (65 LLM + 21 gabarit)
+**Erreurs :** 0 | **Anomalies :** 0
 
-| run | decision_id | canal | code_v5 | jugement Claude | claude_score | \|diff\| | ≥ 0.2 ? |
-|---|---|---|---|---|---|---|---|
-| R-S05 | DEC-0002 | email | 0.933 | bon | 0.8 | 0.133 | non |
-| R-S05 | DEC-0003 | appel | 0.933 | excellent | 0.9 | 0.033 | non |
-| R-S05 | DEC-0003 | email | 0.933 | bon | 0.8 | 0.133 | non |
-| R-S11 | DEC-0001 | email | 0.898 | acceptable | 0.7 | 0.198 | non (limite) |
-| R-S11 | DEC-0003 | email | 0.967 | bon | 0.8 | 0.167 | non |
+### Résultat Claude
 
-**Textes exclus (gabarit) :** R-S05/DEC-0004, R-S11/DEC-0004
+| Indicateur | Score |
+|---|---|
+| **score_global** | **7.3/10** |
+| quality | 7.5 |
+| timing | 8.0 |
+| sequencing | 7.0 |
+| memory_usage | 7.0 |
 
-### Comptage
+**Note :** le prompt complet ne demande pas de jugements par texte. Pas de tableau per-text pour ce test.
 
-- **Textes comparés :** 5 (LLM uniquement)
-- **Écart > 0.2 (strict) :** 0 → **0 %**
-- **Écart ≥ 0.2 (inclusif) :** 0 → **0 %**
-- **Seuil d'acceptation :** 20 % de 5 = 1 texte
-- **Verdict : PASS** ✅
+### Ce que Claude a vu et que la métrique ne voit pas
 
-### Comparaison v4 vs v5
+Claude a explicitement signalé que **le score de qualité est aveugle à certains défauts réels** :
 
-| Version | Test | Textes LLM | ≥ 0.2 | % | Verdict |
-|---|---|---|---|---|---|
-| v4 | 114805 (S03/S08/S14) | 14 | 5 | 35.7 % | FAIL |
-| v4 | 211443 (S03/S08/S14) | 15 | 4 | 26.7 % | FAIL |
-| **v5** | **232119 (S01/S05/S11)** | **5** | **0** | **0 %** | **PASS** |
+| Exemple | code_score | Jugement Claude |
+|---|---|---|
+| R-S09/DEC-0010 (appel) | 0.839 | Texte corrompu : « par e il y a dix minutes » (mot tronqué, accents absents). Non régénéré. |
+| R-S03/DEC-0003 (email) | 1.0 / 1.0 / 1.0 | « en retard estimé de 0 min » — incohérent pour un critique |
+| R-S11/DEC-0001 (email) | — | Coût 12 817 MAD **supérieur** à l'exposition 5 600 MAD — incohérence chiffrée |
+| R-S06/DEC-0001, R-S08/DEC-0004, R-S15/DEC-0003 | 1.0 clarté | E-mails aplatis sans retours à la ligne |
+| R-S09/DEC-0006 | — | « Aucun retard ni coût estimé fourni » écrit dans l'e-mail |
 
-### Analyse
+### Verdict
 
-- **v5 corrige le biais** : sur 5 textes LLM, aucun écart ≥ 0.2. Même en arrondissant 0.198 à 0.20 (1/5 = 20 %), on reste à la limite, pas au-dessus.
-- **v5 a rejeté 2 textes** que v4 aurait acceptés (grâce au plafond `0.65`). C'est la preuve directe que le correctif fonctionne.
-- **Réserve :** échantillon petit (5 textes LLM). Un test sur les 15 scénarios complets reste recommandé.
+**PASS global** (0 anomalie, 18 conflits tranchés correctement, 6/6 annulations sur réponse, 0 erreur).
+**Mais** : le score de qualité (0.94) **surestime** la qualité réelle des textes. Claude voit des défauts que le code ne voit pas.
 
-### Confirmation indépendante
+### Différence avec le test réduit v5
 
-Claude attribue `score_global = 8.0/10` (vs 6.8 et 7.0 pour v4). Les indicateurs `timing = 8.5`, `sequencing = 8.5`, `memory_usage = 8.0` sont tous en hausse. La qualité `quality = 7.0` reste à un niveau acceptable.
+- v5 (S01/S05/S11) : 0/5 ≥ 0.2 → PASS (mais 5 textes seulement)
+- v5.1 (15 scénarios) : pas de comparaison per-text (pas demandée), mais Claude confirme **qualitativement** que l'indicateur est trop généreux
 
-### Conclusion
+### Recommandation
 
-**v5 est validée sur des scénarios nouveaux.** L'indicateur linguistique n'est plus biaisé. Les 2 replis gabarit sont un signe de fonctionnement correct, pas un échec.
-
-**Recommandation :** passer à l'expérience complète (15 scénarios + 3 groupes) avec v5, puis comparer dans MLflow/DagsHub avec les runs v4.
+Le score de qualité **reste utilisable comme signal** (0.94 vs 7.5/10 Claude — l'écart est réel mais plus petit qu'en v4). **Ne pas l'utiliser seul** : toujours accompagner d'une revue Claude pour les textes critiques (appels d'urgence, clôtures).

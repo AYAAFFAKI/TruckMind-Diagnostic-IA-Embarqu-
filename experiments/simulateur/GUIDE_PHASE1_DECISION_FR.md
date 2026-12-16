@@ -76,8 +76,9 @@ experience.py ──► resultats.json  +  prompt_claude.md  ──► Claude �
 | `decisions.yaml` | **nouveau** | règles de décision, priorités 1–5, seuils, contraintes |
 | `decision.py` | **nouveau** | qualité du texte, choix de la règle, mémoire, contraintes, exécution |
 | `experience_15.yaml` | **nouveau** | les 15 scénarios et les groupes d'ordres |
-| `experience.py` | **nouveau** (complété en v4) | exécution, JSON, prompt Markdown, validation, MLflow ; v4 : options `sous_ensemble` / `nom_dossier`, prompt « test réduit » |
+| `experience.py` | **nouveau** (complété en v4) | exécution, JSON, prompt Markdown, validation, MLflow ; v4 : options `sous_ensemble` / `nom_dossier`, prompt « test réduit » ; **v5.1** : `modele_test()`, `dossier_reel()`, `enregistrer_evaluation(chemins=)` |
 | `tests_decision.py` | **nouveau** | 19 vérifications |
+| `tests_v51.py` | **nouveau (v5.1)** | 10 vérifications des 4 corrections v5.1 (§7quater) |
 | `experience_decision.ipynb` | **nouveau** (complété en v4) | notebook : exécuter, exporter, évaluer ; v4 : cellule **4bis** (test Groq sur 3 scénarios) |
 | `comparaison_G1_G3.md` | **nouveau (v4)** | comparaison A contre B de G1 et G3 (§7bis) |
 | `validation_qualite_claude_TEMPLATE.md` | **nouveau (v4)** | gabarit à remplir : `code_score` contre `claude_score` (§7ter) |
@@ -87,7 +88,7 @@ experience.py ──► resultats.json  +  prompt_claude.md  ──► Claude �
 | `catalogue.py` | modifié | `instable` dans `P()`, 2 scénarios ajoutés, 2 « attendus » ajustés |
 | `planificateur.py` | modifié (petit) | 2 contraintes de compatibilité (voir §4.9) |
 | `rules.yaml` | modifié (1 ligne) | `R-SEC-02` : appel différé après 5 min |
-| `notif_llm.py` | modifié (petit) | le gabarit d'appel respecte la règle de relance |
+| `notif_llm.py` | modifié (petit) | le gabarit d'appel respecte la règle de relance ; **v5.1** : libellés lisibles des capteurs et seuil chiffré (`libelle_capteur`, `seuil_lisible`) |
 | `rules_engine.py`, `impact.py`, `config_metier.py`, `geo.py`, `main.py`, `scenarios.py` | inchangés | |
 
 ---
@@ -103,6 +104,7 @@ experience.py ──► resultats.json  +  prompt_claude.md  ──► Claude �
 | E | Notebook + cellule unique d'évaluation | test 13 |
 | F | MLflow / DagsHub (expérience et évaluation dans le même run) | test 14 |
 | — | Non-régression du banc d'essai existant | test 16 |
+| v5.1 | 4 corrections : `MODELE_TEST` lu du `.env`, dossier de l'évaluation (archivage), libellés lisibles + seuil chiffré dans les gabarits, structure de `plan` documentée ; `tests_v51.py` | voir `CHANGELOG_v5_1.md` et §7quater |
 | v5 | Qualité à 5 dimensions + plafond de défauts (`qualite_contexte.py`), gabarits de clôture corrigés, LLM robuste (429, délai, coupe-circuit), `rescorer_textes.py`, `tests_qualite_v5.py` | voir `CHANGELOG_v5.md` |
 | v4 | Comparaison A contre B (§7bis) ; préparation du test Groq et de la validation de la qualité (§7ter) ; ordre de la Phase 4 figé (§9) | rejeu des chiffres, 19/19 |
 
@@ -287,6 +289,14 @@ resume{}        : métriques
 erreurs[]
 ```
 
+**Structure de `runs[].plan`** (v5.1 : documentation corrigée — c'est un **dictionnaire**, pas une liste) :
+
+```
+plan : { id, mode, total_km, elements[ { instance, scenario, start_step, fin_step } ] }
+```
+
+`id` : identifiant du plan ; `mode` : `sequence` ou un mode de combinaison de `planificateur.py` ; `total_km` : longueur du trajet simulé ; `elements` : un élément par scénario placé dans le trajet (`instance` : numéro de l'occurrence, `scenario` : nom du catalogue, `start_step` / `fin_step` : fenêtre en steps de 30 s). Pour lister les scénarios d'un run : `[e["scenario"] for e in run["plan"]["elements"]]`.
+
 Une **décision** contient : `decision_id`, `step`, `timestamp` (ISO-8601 UTC, ex. `2026-01-15T08:07:00Z`), `alerte_id`, `evenement`, `niveau`, `regle_detection`, `qualite` (4 dimensions + globale + détails), `features`, `regles` (`appliquees` avec priorité, `gagnante`, `priorite`, `resolution.mode`, `resolution.perdantes` avec raison, `raison`), `action`, `contrainte` (si une action a été différée), `actions_executees` (canal, horodatage, texte, qualité du texte, tentatives, latence, modèle, `prompt_id`), `attente` (ce qu'on attend, prochaine réévaluation), `appel_planifie`, `reevaluations`, `evenements_simultanes`, `memoire` (`avant` / `apres`), `erreurs`.
 
 **Fuseau** : le temps est simulé ; il est traité comme **UTC** et le départ est imposé (`debut_simule`), ce qui rend deux expériences comparables.
@@ -370,8 +380,8 @@ jupyter notebook experience_decision.ipynb
 ```
 
 1. **Dézipper** dans `experiments\` (le dossier `simulateur` est remplacé/complété ; sauvegardez avant). Vérifiez que votre `.env` n'est pas écrasé (il n'est pas dans le zip).
-2. **`python tests_decision.py`** : doit afficher `19/19 tests réussis` (≈ 10 s, sans réseau ni LLM).
-3. **Notebook** : cellules 1 → 6. **Avant un essai Groq**, vérifiez `LLM_MODEL` dans le `.env`. **Correction v5 :** `qwen/qwen3.8-27b` **a fonctionné** lors du test d'Aya (le guide v4 le disait inexistant à tort). Le modèle réellement servi est maintenant enregistré dans chaque texte (`modele_reponse`) : fiez-vous à ce champ, pas au nom demandé. La cellule **4bis** impose `MODELE_TEST` (modifiable) sans toucher au `.env`. Entrée à la question de la clé Groq = gabarits (gratuit, reproductible). Avec une clé : mettre `GROUPES = False` pour un premier essai (15 runs).
+2. **`python tests_decision.py`** : doit afficher `19/19 tests réussis` (≈ 10 s, sans réseau ni LLM). Puis `python tests_qualite_v5.py --long` (`16/16`) et `python tests_v51.py` (`10/10`).
+3. **Notebook** : cellules 1 → 6. **Avant un essai Groq**, vérifiez `LLM_MODEL` dans le `.env`. **Correction v5 :** `qwen/qwen3.8-27b` **a fonctionné** lors du test d'Aya (le guide v4 le disait inexistant à tort). Le modèle réellement servi est maintenant enregistré dans chaque texte (`modele_reponse`) : fiez-vous à ce champ, pas au nom demandé. **v5.1 :** la cellule **4bis** lit le modèle par `ex.modele_test()` — ordre : `MODELE_TEST` (`.env`) → `LLM_MODEL` (`.env`) → `qwen/qwen3.8-27b` (voir `.env.example`) ; plus de nom de modèle écrit en dur dans le notebook. Entrée à la question de la clé Groq = gabarits (gratuit, reproductible). Avec une clé : mettre `GROUPES = False` pour un premier essai (15 runs).
 3bis. **Test Groq (cellule 4bis)** : 3 scénarios (`SCENARIOS_TEST`, modifiable), dossier `resultats_experiences\EXP-GROQ-TEST\`. Si la clé est absente, rien n'est lancé. Si le LLM échoue, la cellule **affiche** le nombre de textes retombés sur le gabarit, la **cause** de chaque erreur et des pistes, et prévient qu'il ne s'agit pas d'un test Groq valide. Elle affiche aussi le tableau des `code_score` par texte (à recopier dans le gabarit de validation ; Claude ne les voit pas). Envoyez ensuite le `prompt_claude.md` de **ce** dossier (prompt du test réduit, voir §4.4).
 4. **Envoyez `prompt_claude.md`** (dossier `resultats_experiences\EXP-…\`) **en entier** à Claude.
 5. **Collez** le bloc JSON de la réponse dans la **cellule unique** d'évaluation, exécutez.
@@ -501,7 +511,7 @@ Pourquoi redistribuer les poids ne suffit pas : un texte à 1,0 sur les 4 dimens
 **Vérification du chemin Groq sans vraie clé (une ligne) :** avec une clé factice, `utiliser_llm=True` s'active, l'exception est interceptée, 15 textes sur 15 retombent sur le gabarit et l'erreur est enregistrée (`essais[].erreur`) puis **affichée** par la cellule 4bis avec sa cause ; dans l'environnement de vérification la bibliothèque `groq` était absente, l'erreur observée était donc `ModuleNotFoundError` et non un refus d'authentification (même chemin de repli ; le chemin « mauvais texte → régénération → gabarit » et la panne d'API sont couverts par `test_llm_simule_regeneration_et_repli`).
 
 **Protocole**
-1. Cellule **4bis** (3 scénarios, `qwen/qwen3-32b`) → `resultats_experiences\EXP-GROQ-TEST\`. Vérifier qu'au moins un texte vient du LLM (`source = llm`).
+1. Cellule **4bis** (3 scénarios ; modèle donné par `ex.modele_test()`, v5.1) → `resultats_experiences\EXP-GROQ-TEST\`. Vérifier qu'au moins un texte vient du LLM (`source = llm`).
 2. Envoyer le `prompt_claude.md` de ce dossier à Claude (à l'aveugle, jugement par texte).
 3. Recopier dans `validation_qualite_claude_TEMPLATE.md` le `code_score` (tableau de la cellule 4bis) et le jugement de Claude converti.
 
@@ -528,10 +538,37 @@ Pourquoi redistribuer les poids ne suffit pas : un texte à 1,0 sur les 4 dimens
 
 *(à remplir par Aya après le test)*
 
+## 7quater — Tests v5.1
+
+`tests_v51.py` : 10 vérifications, sans réseau, sans clé Groq, sans MLflow réel (le journal MLflow est remplacé par un espion qui contrôle le dossier reçu).
+
+```bat
+python tests_v51.py        :: attendu : 10/10 tests réussis
+```
+
+| # | Test | Ce qu'il garantit |
+|---|---|---|
+| 1 | `test_bp1_modele_test_priorite` | `MODELE_TEST` > `LLM_MODEL` ; une valeur vide ne masque pas la suivante |
+| 2 | `test_bp1_modele_test_defaut_et_documentation` | défaut `qwen/qwen3.8-27b` ; `.env.example` documente l'ordre ; le notebook n'a plus de nom en dur |
+| 3 | `test_bp2_evaluation_dossier_archive` | exporter A puis B sous le même nom : l'évaluation de A est écrite dans le dossier **archivé** de A, où se trouve son `mlflow_run.json` (reproduit le bug v5) |
+| 4 | `test_bp2_evaluation_chemins_explicite` | `chemins["dossier"]` a priorité, même sans mémoire du processus |
+| 5 | `test_bp2_evaluation_dossier_introuvable` | erreur explicite (qui cite `chemins=`), rien d'écrit |
+| 6 | `test_bp3_aucune_cle_technique_dans_les_gabarits` | les 28 règles de `rules.yaml` × ouverture / clôture : aucune clé capteur brute, libellé présent |
+| 7 | `test_bp3_seuil_numerique_limite_legale` | « > limite légale de 36 t » à l'ouverture et à la clôture, idempotent, autorisé par le contrôle anti-invention |
+| 8 | `test_bp3_seuil_suit_le_env` | `LIMITE_LEGALE_T=30` → « 30 t » |
+| 9 | `test_bp3_autres_seuils_inchanges` | les autres seuils restent identiques à `rules.yaml` |
+| 10 | `test_bp4_structure_plan_documentee` | `plan` est un dict `{id, mode, total_km, elements[…]}` et §4.5 le documente |
+
+Les tests du bloc BP3 sont **pilotés par les données** (`rules.yaml`), sans aucun nom de scénario : une règle ou un capteur ajouté plus tard sans libellé fait échouer le test 6.
+
+**Hors de portée de ces tests :** (1) les textes écrits par le LLM — on lui donne les libellés lisibles, mais rien ne garantit qu'il n'écrira jamais une clé brute ; (2) la limite de 36 t vient de `LIMITE_LEGALE_T` (`config_metier`), pas de la mission de l'alerte ; (3) les seuils « capacité déclarée du camion » (R-SURC-01) et « température maximale de la cargaison » (R-FROID-01 / 02) n'ont pas de valeur dans l'alerte et restent en toutes lettres.
+
+---
+
 ## 8. Limites et hypothèses à écrire honnêtement dans le rapport
 
 1. **Données et vérité terrain synthétiques**, définies par nous : un bon résultat prouve la cohérence du système, pas sa performance sur de vrais camions.
-2. **Seuils, poids, délais et coûts = hypothèses** réglables (v5 : `poids_v5`, `plafond_defaut` 0,65, délai LLM 30 s, `retry-after` max 20 s, coupe-circuit 2 échecs / 180 s) : `seuil_fiabilite` 0,90, `seuil_qualite_envoi` 0,60, poids de qualité, attente max 4 steps, délais d'appel différé (5 / 10 min), anti-répétition 10 min, 2 min entre appels.
+2. **Seuils, poids, délais et coûts = hypothèses** réglables (v5 : `poids_v5`, `plafond_defaut` 0,65, délai LLM 30 s, `retry-after` max 20 s, coupe-circuit 2 échecs / 180 s) : `seuil_fiabilite` 0,90, `seuil_qualite_envoi` 0,60, poids de qualité, attente max 4 steps, délais d'appel différé (5 / 10 min), anti-répétition 10 min, 2 min entre appels. **Précision v5.1 :** pour les essais Groq réels, `LLM_INTERVALLE_MIN_S=10` est la valeur recommandée (0 erreur 429 lors de la validation de S01 / S05 / S11) ; le défaut du code reste 0, et ralentir les appels allonge d'autant une expérience complète : c'est une hypothèse réglable, pas une propriété du système.
 3. **La qualité du texte est mesurée par des marqueurs lexicaux et des contrôles de format**, pas par compréhension : un texte LLM très bien écrit mais formulé autrement peut être sous-noté. C'est pourquoi l'évaluation de Claude existe à côté ; confrontez les deux après le premier essai avec Groq.
 4. **Un `WARNING` est notifié après 3 lectures confirmées** (environ 30 s à 1 min de retard par rapport à avant). C'est un choix de conception pour filtrer les capteurs instables ; à valider métier. Les critiques ne sont jamais retardés par ce mécanisme.
 5. **Une seule graine par scénario** : pas de mesure de variance. `executer_experience(seed_decalage=…)` permet de relancer avec d'autres graines.

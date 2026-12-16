@@ -604,6 +604,16 @@ def _nom_dossier(resultat_ou_id):
     return resultat_ou_id
 
 
+# v5.1 : dossier RÉEL de chaque expérience exportée (experiment_id → chemin). Un export suivant sous le même `nom_dossier`
+# ARCHIVE l'ancien (renommage en `__ancien_…`) : le chemin recalculé à partir du nom pointerait alors vers l'autre expérience.
+_DOSSIERS_REELS = {}
+
+
+def dossier_reel(experiment_id):
+    """Dernier dossier connu d'une expérience exportée dans ce processus (suit l'archivage), sinon None."""
+    return _DOSSIERS_REELS.get(experiment_id)
+
+
 def exporter(resultat, dossier_base=None, donnees_md="compact"):
     """Écrit resultats.json, prompt_claude.md et copie les configs. → dict des chemins."""
     err = valider_json(resultat)
@@ -613,10 +623,14 @@ def exporter(resultat, dossier_base=None, donnees_md="compact"):
     if resultat.get("nom_dossier") and os.path.isdir(dossier):        # nom fixe déjà utilisé : on archive, on n'écrase pas
         archive = f"{dossier}__ancien_{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         os.rename(dossier, archive)
+        for _id, _chemin in list(_DOSSIERS_REELS.items()):          # v5.1 : les expériences archivées changent de dossier
+            if _chemin == dossier:
+                _DOSSIERS_REELS[_id] = archive
         print(f"ℹ dossier existant archivé : {archive}")
     os.makedirs(os.path.join(dossier, "configs"), exist_ok=True)
     chemins = {"dossier": dossier, "json": os.path.join(dossier, "resultats.json"),
                "prompt": os.path.join(dossier, "prompt_claude.md")}
+    _DOSSIERS_REELS[resultat["experiment_id"]] = dossier
     with open(chemins["json"], "w", encoding="utf-8") as f:
         json.dump(resultat, f, ensure_ascii=False, indent=1)
     with open(chemins["prompt"], "w", encoding="utf-8") as f:
@@ -688,17 +702,37 @@ def valider_evaluation(ev, experiment_id=None):
     return True, [], avert, norm
 
 
-def enregistrer_evaluation(ev, resultat_ou_id, dossier_base=None, mlflow_log=False):
+MODELE_TEST_DEFAUT = "qwen/qwen3.8-27b"
+
+
+def modele_test():
+    """Modèle Groq des essais réels (cellule 4bis). Priorité : MODELE_TEST (.env) → LLM_MODEL (.env) → qwen/qwen3.8-27b.
+    Le modèle réellement servi est de toute façon enregistré dans chaque texte (`modele_reponse`)."""
+    for cle in ("MODELE_TEST", "LLM_MODEL"):
+        v = os.getenv(cle)
+        if v and v.strip():
+            return v.strip()
+    return MODELE_TEST_DEFAUT
+
+
+def enregistrer_evaluation(ev, resultat_ou_id, dossier_base=None, mlflow_log=False, chemins=None):
     """Valide, sauvegarde evaluation_claude.json dans le dossier de l'expérience et (option) journalise dans MLflow
-    DANS LE MÊME RUN que l'expérience. → dict {ok, erreurs, avertissements, chemin, mlflow}"""
+    DANS LE MÊME RUN que l'expérience. → dict {ok, erreurs, avertissements, chemin, mlflow}
+
+    v5.1 — dossier utilisé, par ordre : `chemins["dossier"]` (retour de `exporter`, à passer si le notebook l'a gardé),
+    sinon le dossier réel mémorisé par `exporter` (suit l'archivage `__ancien_…`), sinon le chemin dérivé du nom (comportement v5)."""
     exp_id = resultat_ou_id["experiment_id"] if isinstance(resultat_ou_id, dict) else resultat_ou_id
     ok, err, avert, norm = valider_evaluation(ev, exp_id)
     sortie = {"ok": ok, "erreurs": err, "avertissements": avert, "chemin": None, "mlflow": None}
     if not ok:
         return sortie
-    dossier = os.path.join(dossier_base or DOSSIER_RESULTATS, _nom_dossier(resultat_ou_id))
+    if chemins and chemins.get("dossier"):
+        dossier = chemins["dossier"]
+    else:
+        dossier = dossier_reel(exp_id) or os.path.join(dossier_base or DOSSIER_RESULTATS, _nom_dossier(resultat_ou_id))
     if not os.path.isdir(dossier):
-        sortie.update(ok=False, erreurs=[f"dossier de l'expérience introuvable : {dossier}"])
+        sortie.update(ok=False, erreurs=[f"dossier de l'expérience introuvable : {dossier} "
+                                         "(s'il a été archivé en `__ancien_…`, passez `chemins=` retourné par exporter)"])
         return sortie
     chemin = os.path.join(dossier, "evaluation_claude.json")
     if os.path.exists(chemin):
