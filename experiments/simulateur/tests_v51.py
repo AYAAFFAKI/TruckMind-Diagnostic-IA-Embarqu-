@@ -1,13 +1,13 @@
 """
 tests_v51.py — Vérifications de la v5.1 (4 corrections). Sans réseau, sans clé Groq, sans MLflow réel.
 
-    python tests_v51.py          # lance tout et affiche ✓ / ✗  (attendu : 10/10)
+    python tests_v51.py          # lance tout et affiche ✓ / ✗  (attendu : 11/11)
     pytest tests_v51.py          # compatible pytest
 
-Répartition :  BP1 modèle de test (2) · BP2 dossier de l'évaluation (3) · BP3 libellés et seuil (4) · BP4 structure `plan` (1).
+Répartition :  BP1 modèle de test (2) · BP2 dossier de l'évaluation (3) · BP3 libellés et seuil (4) · BP4 structure `plan` (1)
+               · BP5 rapport PDF de voyage, paysage (1 — v5.1.1, demande reportlab : pip install reportlab).
 tests_decision.py (19) et tests_qualite_v5.py (16 avec --long) ne sont PAS modifiés.
 """
-import copy
 import json
 import os
 import re
@@ -240,6 +240,35 @@ def test_bp4_structure_plan_documentee():
     paragraphe = guide[guide.index("### 4.5"):guide.index("### 4.6")]
     for mot in ("id", "mode", "total_km", "elements", "instance", "scenario", "start_step", "fin_step"):
         assert f"`{mot}`" in paragraphe, f"§4.5 ne documente pas `{mot}`"
+
+
+# ───────────── BP5 — rapport PDF de voyage (v5.1.1) ─────────────
+def test_bp5_rapport_pdf_voyage_paysage():
+    """R-S05 → 1 PDF : le fichier existe, pèse entre 10 et 200 Ko, est en PAYSAGE et compte au moins 8 pages
+    (comptage des objets /Type /Page dans le fichier : aucune dépendance supplémentaire)."""
+    import rapport_voyage as rv
+    base = tempfile.mkdtemp()
+    try:
+        res = ex.executer_experience(sous_ensemble=["S05"], nom_dossier="T51")
+        chemin = os.path.join(base, "R-S05.pdf")
+        assert rv.generer_pdf_voyage(res, "R-S05", chemin, evaluation=_evaluation(res["experiment_id"])) == chemin
+        assert os.path.exists(chemin)
+        taille = os.path.getsize(chemin)
+        assert 10 * 1024 < taille <= 200 * 1024, f"taille inattendue : {taille} octets"
+        with open(chemin, "rb") as f:
+            brut = f.read()
+        assert brut.startswith(b"%PDF")
+        pages = len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", brut))
+        assert pages >= 8, f"{pages} page(s) seulement"
+        boites = re.findall(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]", brut)
+        assert boites and all(float(w) > float(h) for w, h in boites), "le PDF doit être en paysage (largeur > hauteur)"
+        try:
+            rv.generer_pdf_voyage(res, "R-INCONNU", os.path.join(base, "x.pdf"))
+            raise AssertionError("un run inconnu doit lever ValueError")
+        except ValueError:
+            pass
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
