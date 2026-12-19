@@ -79,7 +79,7 @@ ORDER BY id DESC;
 SELECT event_type, description, lat, lon, source
 FROM trip_events
 WHERE mission_id = <id_mission>
-ORDER BY timestamp;
+ORDER BY created_at;
 ```
 
 4. Dans le Chat IA, demander : « Où est le véhicule V0003 ? »
