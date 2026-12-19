@@ -40,6 +40,9 @@ class TruckMindV6Tests(unittest.TestCase):
         page = self.client.get("/")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"TruckMind v6", page.data)
+        self.assertIn(b"hdr-role-select", page.data)
+        self.assertIn(b"hdr-company-select", page.data)
+        self.assertIn(b"tm-onboarding", page.data)
         # Legacy v5 URLs remain valid entry points into the v6 SPA.
         for legacy_path in ("/simulator", "/notifications"):
             legacy = self.client.get(legacy_path)
@@ -116,6 +119,14 @@ class TruckMindV6Tests(unittest.TestCase):
         # Valid transition planifiee -> en_cours
         ok_tr = self.client.patch(f"/api/missions/{mid}/status", json={"company_id": "atlas", "statut": "en_cours"})
         self.assertEqual(ok_tr.status_code, 200)
+        # Side-effect-free tour estimation used by clickable vehicle cards
+        est = self.client.post("/api/simulator/estimate", json={
+            "company_id": "atlas", "vehicule_id": vid, "origine": "Tanger", "destination": "Casablanca",
+            "charge_t": 22, "type_cargaison": "generale",
+        })
+        self.assertEqual(est.status_code, 200)
+        self.assertEqual(est.get_json()["data"]["data_origin"], "estimated")
+        self.assertIn("duree_formatee", est.get_json()["data"])
         # Start simulator with critical scenario to generate alert notification
         sc_list = self.client.get("/api/simulator/scenarios").get_json()["data"]
         self.assertGreaterEqual(len(sc_list), 9)
@@ -127,6 +138,13 @@ class TruckMindV6Tests(unittest.TestCase):
         self.assertIsInstance(pos["lat"], float)
         self.assertIsInstance(pos["lon"], float)
         self.assertEqual(sim.get_json()["data"]["data_origin"], "simulated")
+        # A second estimate now uses the live critical sensors, not only historical maintenance.
+        live_est = self.client.post("/api/simulator/estimate", json={
+            "company_id": "atlas", "vehicule_id": vid, "origine": "Tanger", "destination": "Casablanca", "charge_t": 22,
+        })
+        self.assertEqual(live_est.status_code, 200)
+        self.assertEqual(live_est.get_json()["data"]["risque_estime"], "Élevé")
+        self.assertGreater(live_est.get_json()["data"]["cout_risques_mad"], 0)
         # Live inject another scenario onto the moving truck
         inj = self.client.post("/api/simulator/inject", json={"company_id": "atlas", "scenario_id": "crevaison_lente"})
         self.assertEqual(inj.status_code, 200)
@@ -153,6 +171,14 @@ class TruckMindV6Tests(unittest.TestCase):
         dash = self.client.get("/api/dashboard/overview?company=atlas").get_json()["data"]
         self.assertIn("kpis", dash)
         self.assertIn("charts", dash)
+        self.assertGreater((fin.get("reference_incidents") or {}).get("total_mad") or 0, 0)
+        logi = self.client.get("/api/logistics/overview?company=atlas").get_json()["data"]
+        ref_logi = logi["reference_logistique"]
+        self.assertEqual(ref_logi["nb_runs_reference"], 20)
+        self.assertEqual(ref_logi["alertes_total"], 60)
+        self.assertIsNotNone(ref_logi["pct_livraisons_a_heure_proxy"])
+        self.assertIsNotNone(ref_logi["retard_moyen_min"])
+        self.assertIsNotNone(ref_logi["temps_attente_moyen_min"])
 
     def test_07_ai_no_fake_fallback(self):
         r = self.client.post("/api/chat", json={"company_id": "atlas", "message": "Que signifie P0118 ?"})
@@ -235,6 +261,22 @@ class TruckMindV6Tests(unittest.TestCase):
         self.assertEqual(fin_notifs["meta"]["role"], "finance")
         self.client.post("/api/auth/logout")
 
+        # In no-login demo mode the explicit role query reproduces the same métier filtering.
+        from app.db import execute_write
+        with self.app.app_context():
+            execute_write(
+                """INSERT INTO notification_groups (alerte_id, company_id, famille, niveau, statut)
+                   VALUES ('ALR-TEST-ROLE-SEC', 'atlas', 'securite', 'CRITIQUE', 'active')"""
+            )
+            execute_write(
+                """INSERT INTO notifications (alerte_id, company_id, categorie, famille, niveau, titre, message, origine, is_read, is_resolved, is_simulated)
+                   VALUES ('ALR-TEST-ROLE-SEC', 'atlas', 'securite', 'securite', 'CRITIQUE', 'Test sécurité', 'Test filtrage rôle', 'test', 0, 0, 1)"""
+            )
+        maint_rows = self.client.get("/api/notifications?role=maintenance").get_json()["data"]
+        self.assertFalse(any(r["alerte_id"] == "ALR-TEST-ROLE-SEC" for r in maint_rows))
+        logi_rows = self.client.get("/api/notifications?role=logistique").get_json()["data"]
+        self.assertTrue(any(r["alerte_id"] == "ALR-TEST-ROLE-SEC" for r in logi_rows))
+
     def test_11_map_creates_mission_pdf_4pages_and_dtc_fallback(self):
         self.client.post("/api/auth/login", json={"username": "atlas_manager", "password": "Atlas@2026!"})
         v = self.client.get("/api/vehicles?statut=disponible&per_page=1").get_json()["data"][0]
@@ -283,6 +325,7 @@ class TruckMindV6Tests(unittest.TestCase):
         st = self.client.post("/api/simulator/start", json={
             "company_id": "atlas", "truck_id": vid, "origine": "Tanger",
             "destination": "Rabat", "scenario_id": "S01", "load_tonnes": 18,
+            "type_cargaison": "refrigeree", "client_strategique": True,
         })
         self.assertEqual(st.status_code, 200)
         payload = st.get_json()["data"]
@@ -297,13 +340,16 @@ class TruckMindV6Tests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         row = conn.execute(
             """SELECT statut, progress_percent, current_lat, current_lon, current_speed_kmh,
-                      remaining_eta_h, last_telemetry_at, sensors_json, is_simulated
+                      remaining_eta_h, last_telemetry_at, sensors_json, is_simulated,
+                      type_cargaison, client_strategique
                FROM missions WHERE id = ?""",
             (mid,),
         ).fetchone()
         self.assertIsNotNone(row)
         self.assertEqual(row["statut"], "en_cours")
         self.assertEqual(row["is_simulated"], 1)
+        self.assertEqual(row["type_cargaison"], "refrigeree")
+        self.assertEqual(row["client_strategique"], 1)
         self.assertGreater(row["progress_percent"], 0)
         self.assertIsNotNone(row["current_lat"])
         self.assertIsNotNone(row["current_lon"])

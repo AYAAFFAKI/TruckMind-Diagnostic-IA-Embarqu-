@@ -72,6 +72,9 @@ COST_FAMILY_LABELS = {
     "retard_livraison": "Retard livraison (pénalités)",
     "chaine_froid": "Chaîne du froid (perte marchandise)",
     "carburant": "Carburant (fuite / surconsommation)",
+    "securite": "Sécurité (détournement / exposition)",
+    "recidive": "Récidive / escalade non résolue",
+    "correlation": "Corrélation multi-alertes",
 }
 
 

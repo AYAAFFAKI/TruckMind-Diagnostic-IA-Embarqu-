@@ -22,10 +22,10 @@ Le filtrage multi-company s'applique côté serveur via `?company=<atlas|logimar
 | `GET` / `POST` | `/api/missions` | Liste & création de mission avec estimation |
 | `PATCH/POST` | `/api/missions/<id>/status` | Transition contrôlée par machine à états |
 | `GET` | `/api/missions/<id>/events` | Historique d'événements de la mission |
-| `GET` | `/api/logistics/overview` | Vue logistique et recommandations simples |
+| `GET` | `/api/logistics/overview` | Vue logistique, ETA actifs et métriques de référence v5.1.1 (proxy clairement marqué) |
 | `GET` | `/api/maintenance` | Interventions prioritaires |
 | `GET` | `/api/dtc/<code>`, `/api/knowledge/search?q=`, `/api/thresholds` | Base DTC & seuils universels |
-| `GET` | `/api/notifications` | Liste filtrée (`niveau`, `famille`, `unread`) |
+| `GET` | `/api/notifications` | Liste filtrée (`niveau`, `famille`, `unread`) ; en mode démo non authentifié, `role` peut être passé en query pour reproduire le filtrage métier |
 | `POST` | `/api/notifications/<id>/read`, `/resolve` | Marquage lue / traitée |
 | `GET` | `/api/simulator/scenarios`, `/api/simulator/status` | Scénarios et état temps réel (`position: {lat, lon}`) |
 | `POST` | `/api/simulator/estimate`, `/start`, `/stop`, `/reset` | Estimation et contrôle simulateur ; `/start` crée une mission SQLite persistée et la télémétrie live est synchronisée dans `missions`/`trip_events` |

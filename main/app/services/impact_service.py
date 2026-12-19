@@ -44,7 +44,7 @@ def estimate_trip(
         if client_strategique:
             cout_risque += PARAMS_IMPACT["penalite_retard_mad_h"] * 2.0
 
-    if vehicle_score > 0.8 or charge_t > PARAMS_IMPACT["limite_legale_t"]:
+    if vehicle_score > 0.8 or nb_alertes_critiques > 0 or charge_t > PARAMS_IMPACT["limite_legale_t"]:
         risque = "Élevé"
     elif vehicle_score > 0.5 or str(type_cargaison).lower() == "refrigeree" or client_strategique:
         risque = "Modéré"

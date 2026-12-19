@@ -13,6 +13,25 @@ const ROLE_ACCENT = {
   finance: '#F59E0B',
 };
 
+const COMPANY_LABELS = {
+  atlas: 'Transport Atlas',
+  logimaroc: 'LogiMaroc',
+  transnord: 'TransNord',
+};
+
+const ROLE_LABELS = {
+  maintenance: 'Maintenance',
+  logistique: 'Logistique',
+  finance: 'Finance',
+  manager: 'Manager',
+};
+
+const FAMILLE_LABELS = {
+  moteur: 'Moteur', freins: 'Freins', pneus: 'Pneus', batterie: 'Batterie',
+  surcharge: 'Surcharge', retard_livraison: 'Retard livraison', chaine_froid: 'Chaîne du froid',
+  carburant: 'Carburant', rapport: 'Rapport', securite: 'Sécurité', maintenance: 'Maintenance', logistique: 'Logistique',
+};
+
 const VIEW_GUIDE = {
   dashboard: 'Vue globale des indicateurs clés (flotte, disponibilité, maintenance, finance et alertes).',
   companies: 'Informations de votre entreprise active et volumes associés.',
@@ -34,6 +53,8 @@ const VIEW_GUIDE = {
 
 const TM = {
   user: null,
+  authenticated: false,
+  onboardingIndex: 0,
   currentView: 'dashboard',
   charts: [],
   map: null,
@@ -42,7 +63,12 @@ const TM = {
   fleetPage: 1,
   fleetSearch: '',
   fleetStatus: '',
+  notifLevel: '',
+  notifFamily: '',
+  notifPeriod: 'all',
+  notifUnreadOnly: false,
   scenarioDomain: 'tous',
+  mapDisplayFilter: 'active_critique',
   activeConvId: null,
   activeChatMessages: [],
   chatHistoryList: [],
@@ -63,9 +89,10 @@ const TM = {
     clearTimeout(this._t);
     this._t = setTimeout(() => el.classList.remove('show'), 3200);
   },
-  openModal(title, html) {
+  openModal(title, html, wide = false) {
     document.getElementById('tm-modal-title').textContent = title;
     document.getElementById('tm-modal-body').innerHTML = html;
+    document.querySelector('#tm-modal .tm-modal').classList.toggle('wide', wide);
     document.getElementById('tm-modal').classList.add('open');
   },
   closeModal() {
@@ -83,7 +110,35 @@ const TM = {
   destroyCharts() { this.charts.forEach(c => c.destroy()); this.charts = []; },
   stopMapPolling() { if (this.simTimer) { clearInterval(this.simTimer); this.simTimer = null; } },
 
-  /* ── Authentication ───────────────────────────────────────────── */
+  /* ── Local role/company profile + optional authentication ─────── */
+  companyLabel(id) {
+    return COMPANY_LABELS[id] || id;
+  },
+  localProfile() {
+    const cid = API.getCompany();
+    const role = API.getRole();
+    return {
+      id: 0,
+      username: 'mode_demo_local',
+      company_id: cid,
+      company_name: this.companyLabel(cid),
+      role,
+      full_name: 'Mode démonstration local',
+    };
+  },
+  applyLocalProfile() {
+    this.applySession(this.localProfile(), false);
+  },
+  showLogin() {
+    document.getElementById('tm-login-screen').style.display = 'flex';
+  },
+  handleAuthButton() {
+    if (this.authenticated) {
+      this.logout();
+    } else {
+      this.showLogin();
+    }
+  },
   async submitLogin() {
     const username = document.getElementById('login-username').value.trim();
     const password = document.getElementById('login-password').value;
@@ -97,7 +152,7 @@ const TM = {
       });
       const json = await res.json();
       if (!res.ok) throw new Error((json.error && json.error.message) || 'Connexion échouée');
-      this.applySession(json.data.user);
+      this.applySession(json.data.user, true);
       this.navigate('dashboard');
     } catch (e) {
       errEl.textContent = e.message;
@@ -105,28 +160,137 @@ const TM = {
     }
   },
   async logout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    this.user = null;
+    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (_) {}
     this.activeConvId = null;
     this.activeChatMessages = [];
-    document.getElementById('tm-login-screen').style.display = 'flex';
-    document.getElementById('tm-session-badge').style.display = 'none';
-    document.getElementById('btn-logout').style.display = 'none';
+    this.applyLocalProfile();
+    this.navigate('dashboard');
+    this.toast('Session déconnectée — mode démonstration local actif.');
   },
-  applySession(user) {
+  applySession(user, authenticated = true) {
     this.user = user;
-    API.setCompany(user.company_id);
-    API.setRole(user.role);
+    this.authenticated = authenticated;
+    if (!authenticated) {
+      API.setCompany(user.company_id);
+      API.setRole(user.role);
+    }
     document.getElementById('tm-login-screen').style.display = 'none';
     document.getElementById('tm-session-badge').style.display = 'inline-block';
-    document.getElementById('btn-logout').style.display = 'inline-block';
+    const authBtn = document.getElementById('btn-logout');
+    authBtn.style.display = 'inline-block';
+    authBtn.textContent = authenticated ? 'Déconnexion' : 'Connexion';
     document.getElementById('hdr-company-name').textContent = user.company_name;
     document.getElementById('hdr-role-name').textContent = user.role;
     document.documentElement.style.setProperty('--accent-primary', ROLE_ACCENT[user.role] || '#F59E0B');
+    const roleSelect = document.getElementById('hdr-role-select');
+    const companySelect = document.getElementById('hdr-company-select');
+    if (roleSelect) {
+      roleSelect.value = user.role;
+      roleSelect.disabled = authenticated;
+      roleSelect.title = authenticated ? 'Rôle verrouillé par la session authentifiée' : 'Choisir votre rôle métier';
+    }
+    if (companySelect) {
+      companySelect.value = user.company_id;
+      companySelect.disabled = authenticated;
+      companySelect.title = authenticated ? 'Entreprise verrouillée par la session authentifiée' : "Choisir l'entreprise active";
+    }
     const allowed = ROLE_VIEWS[user.role] || ['dashboard'];
     document.querySelectorAll('.tm-nav-item').forEach(btn => {
       btn.classList.toggle('hidden-role', !allowed.includes(btn.dataset.view));
     });
+  },
+  changeRole(role) {
+    if (this.authenticated || !ROLE_LABELS[role]) return;
+    API.setRole(role);
+    this.applyLocalProfile();
+    this.navigate('dashboard');
+    this.toast(`Rôle actif : ${ROLE_LABELS[role]}`);
+  },
+  changeCompany(cid) {
+    if (this.authenticated || !COMPANY_LABELS[cid]) return;
+    API.setCompany(cid);
+    this.activeConvId = null;
+    this.activeChatMessages = [];
+    this.applyLocalProfile();
+    this.navigate('dashboard');
+    this.toast(`Entreprise active : ${this.companyLabel(cid)}`);
+  },
+
+  /* ── Onboarding premier lancement (5 étapes, sans login) ──────── */
+  _onboardingSteps() {
+    const role = API.getRole();
+    const cid = API.getCompany();
+    const disabled = this.authenticated ? 'disabled' : '';
+    return [
+      { icon: 'dashboard', title: 'Bienvenue dans TruckMind', text: 'Votre copilote IA pour la gestion de flotte, la maintenance prédictive, la logistique et la finance.' },
+      { icon: 'ai', title: 'Chat IA / RAG', text: 'Posez vos questions techniques : l’assistant interroge les 3 071 codes DTC, les maintenances SQLite et les extraits documentaires ChromaDB.' },
+      { icon: 'map', title: 'Simulateur & Carte Maroc', text: 'Visualisez les camions en temps réel, lancez des trajets simulés et injectez des scénarios sur 9 capteurs.' },
+      { icon: 'notifications', title: 'Notifications décisionnelles', text: 'Recevez les alertes critiques avec leur niveau, leur contexte, leur justification et les rapports PDF associés.' },
+      {
+        icon: 'settings', title: 'Choisissez votre rôle et votre entreprise', text: 'Ces choix sont stockés localement dans votre navigateur. Aucun compte n’est nécessaire pour la démonstration.',
+        html: `<div class="tm-form-grid" style="margin-top:14px">
+          <div class="tm-field"><label>Je suis</label><select class="tm-select" id="ob-role" ${disabled}>
+            ${Object.entries(ROLE_LABELS).map(([v,l]) => `<option value="${v}" ${v===role?'selected':''}>${l}</option>`).join('')}
+          </select></div>
+          <div class="tm-field"><label>Entreprise</label><select class="tm-select" id="ob-company" ${disabled}>
+            ${Object.entries(COMPANY_LABELS).map(([v,l]) => `<option value="${v}" ${v===cid?'selected':''}>${l}</option>`).join('')}
+          </select></div>
+        </div>${this.authenticated ? '<p style="font-size:12px;color:var(--text-1)">Session authentifiée active : le rôle et l’entreprise sont verrouillés par le serveur.</p>' : ''}`
+      },
+    ];
+  },
+  openOnboarding(force = false) {
+    if (!force && localStorage.getItem('truckmind_onboarding_done') === 'true') return;
+    this.onboardingIndex = 0;
+    this.renderOnboardingStep();
+    document.getElementById('tm-onboarding').classList.add('open');
+  },
+  renderOnboardingStep() {
+    const steps = this._onboardingSteps();
+    const step = steps[this.onboardingIndex] || steps[0];
+    document.getElementById('onboarding-title').textContent = `${step.title} — étape ${this.onboardingIndex + 1}/5`;
+    document.getElementById('onboarding-body').innerHTML = `
+      <div class="tm-onboarding-hero">
+        <div class="tm-onboarding-icon">${tmIcon(step.icon)}</div>
+        <div>
+          <div class="tm-onboarding-step-title">${this.esc(step.title)}</div>
+          <div class="tm-onboarding-step-text">${this.esc(step.text)}</div>
+        </div>
+      </div>${step.html || ''}`;
+    document.getElementById('onboarding-progress').innerHTML = `<div class="tm-onboarding-dots">${steps.map((_,i) => `<span class="tm-onboarding-dot ${i===this.onboardingIndex?'active':''}"></span>`).join('')}</div>`;
+    document.getElementById('onboarding-prev').disabled = this.onboardingIndex === 0;
+    document.getElementById('onboarding-next').textContent = this.onboardingIndex === steps.length - 1 ? 'Commencer →' : 'Suivant →';
+  },
+  prevOnboardingStep() {
+    if (this.onboardingIndex > 0) {
+      this.onboardingIndex--;
+      this.renderOnboardingStep();
+    }
+  },
+  nextOnboardingStep() {
+    if (this.onboardingIndex < this._onboardingSteps().length - 1) {
+      this.onboardingIndex++;
+      this.renderOnboardingStep();
+    } else {
+      this.finishOnboarding();
+    }
+  },
+  finishOnboarding() {
+    if (!this.authenticated) {
+      const role = document.getElementById('ob-role')?.value || API.getRole();
+      const cid = document.getElementById('ob-company')?.value || API.getCompany();
+      API.setRole(role);
+      API.setCompany(cid);
+      this.applyLocalProfile();
+    }
+    localStorage.setItem('truckmind_onboarding_done', 'true');
+    document.getElementById('tm-onboarding').classList.remove('open');
+    this.navigate('dashboard');
+    this.toast('TruckMind est prêt.');
+  },
+  skipOnboarding() {
+    localStorage.setItem('truckmind_onboarding_done', 'true');
+    document.getElementById('tm-onboarding').classList.remove('open');
   },
 
   async refreshNotifBadge() {
@@ -171,7 +335,7 @@ const TM = {
       fleet: [
         { sel: '.tm-page-head .tm-btn', text: 'Cliquez ici pour ajouter un nouveau véhicule à votre flotte.' },
         { sel: '#f-search', text: 'Recherchez un véhicule par identifiant ou immatriculation, ou filtrez par statut.' },
-        { sel: '.tm-table', text: 'Cliquez sur « Détails » pour voir les coûts et estimer une prochaine tournée.' },
+        { sel: '.tm-truck-grid', text: 'Cliquez sur une carte camion pour ouvrir sa télémétrie, ses alertes et l’estimation de prochaine tournée.' },
       ],
       missions: [
         { sel: '.tm-page-head .tm-btn', text: 'Créez une mission : dès que vous la passez en « Démarrer », le camion apparaît sur la Carte Maroc.' },
@@ -200,6 +364,10 @@ const TM = {
   },
   maybeAutoTour(view) {
     try {
+      if (localStorage.getItem('truckmind_onboarding_done') !== 'true') return;
+      // Les guides détaillés restent disponibles depuis Paramètres, sans masquer
+      // automatiquement les pages opérationnelles après l'onboarding.
+      if (localStorage.getItem('truckmind_auto_page_tours') !== 'true') return;
       const done = JSON.parse(localStorage.getItem('truckmind_page_tours_done') || '{}');
       if (!done[view]) {
         done[view] = true;
@@ -246,54 +414,138 @@ const TM = {
 
   /* ── 1. Dashboard ─────────────────────────────────────────────── */
   async render_dashboard(el) {
-    const res = await API.get('/api/dashboard/overview');
+    const safeGet = path => API.get(path).catch(() => ({ data: {} }));
+    const [res, finRes, logRes, qualRes, fleetStatsRes, topRiskRes] = await Promise.all([
+      API.get('/api/dashboard/overview'),
+      safeGet('/api/finance/summary'),
+      safeGet('/api/logistics/overview'),
+      safeGet('/api/quality/overview'),
+      safeGet('/api/fleet/stats'),
+      safeGet('/api/fleet/top-risk?limit=10'),
+    ]);
     const k = res.data.kpis, ch = res.data.charts;
+    const role = this.user.role || 'maintenance';
+    const fin = finRes.data || {};
+    const ff = fin.fleet || {};
+    const refFin = fin.reference_incidents || {};
+    const logRef = ((logRes.data || {}).reference_logistique) || {};
+    const qual = qualRes.data || {};
+    const qualRef = (qual.reference && qual.reference.resume) || {};
+    const pct = v => v === null || v === undefined ? 'N/D' : `${v}%`;
+    const num = (v, suffix = '') => v === null || v === undefined ? 'N/D' : `${v}${suffix}`;
+    const card = (label, value, cls = '') => `<div class="tm-card"><div class="tm-kpi-label">${label}</div><div class="tm-kpi-val ${cls}">${value}</div></div>`;
+    const cardsByRole = {
+      manager: [
+        card('Véhicules totaux', k.vehicules_total),
+        card('Disponibilité flotte', `${k.taux_disponibilite_pct}%`, 'ok'),
+        card('Livraisons à l’heure [proxy]', pct(logRef.pct_livraisons_a_heure_proxy), 'info'),
+        card('Coût incidents / run', this.mad(refFin.moyen_par_run_mad), 'warn'),
+        card('Qualité globale textes', num(qual.dimensions && qual.dimensions.globale), 'ok'),
+        card('Alertes critiques', k.alertes_critiques, 'danger'),
+        card('Rentabilité nette', this.mad(k.rentabilite_nette_mad), k.rentabilite_nette_mad >= 0 ? 'ok' : 'danger'),
+      ],
+      maintenance: [
+        card('Alertes critiques actives', k.alertes_critiques, 'danger'),
+        card('Score prédictif moyen', num(k.score_predictif_moyen), 'warn'),
+        card('Véhicules en maintenance', k.vehicules_en_maintenance, 'danger'),
+        card('Notifications non lues', k.notifications_non_lues, 'warn'),
+        card('Qualité globale textes', num(qual.dimensions && qual.dimensions.globale), 'ok'),
+        card('Adéquation au contexte', num(qualRef.qualite_adequation_moy), 'info'),
+        card('Replis gabarit', qual.nb_replis_gabarit ?? '—', 'warn'),
+        card('Textes avec défaut', qual.nb_textes_defauts ?? '—', (qual.nb_textes_defauts || 0) ? 'danger' : 'ok'),
+      ],
+      logistique: [
+        card('Missions actives', k.missions_actives, 'info'),
+        card('Missions en retard', k.missions_en_retard, 'danger'),
+        card('Livraisons à l’heure [proxy]', pct(logRef.pct_livraisons_a_heure_proxy), 'ok'),
+        card('Retard moyen', num(logRef.retard_moyen_min, ' min'), 'warn'),
+        card('ETA moyen actif', num(logRef.eta_moyen_actif_h, ' h'), 'info'),
+        card('Attente moyenne / run', num(logRef.temps_attente_moyen_min, ' min'), 'warn'),
+        card('Délai 1ère action', num(logRef.delai_premiere_action_moy_min, ' min'), 'ok'),
+      ],
+      finance: [
+        card('Coût total estimé', this.mad(ff.cout_total_mad ?? k.depenses_totales_mad), 'warn'),
+        card('Revenus estimés', this.mad(ff.revenus_estimes_mad ?? k.revenus_estimes_mad), 'ok'),
+        card('Rentabilité nette', this.mad(ff.rentabilite_nette_mad ?? k.rentabilite_nette_mad), (ff.rentabilite_nette_mad ?? k.rentabilite_nette_mad) >= 0 ? 'ok' : 'danger'),
+        card('Coût incidents / run', this.mad(refFin.moyen_par_run_mad), 'warn'),
+        card('Amendes (réf.)', this.mad((fin.reference_indicateurs || {}).amendes_mad), 'danger'),
+        card('Pénalités (réf.)', this.mad((fin.reference_indicateurs || {}).penalites_mad), 'warn'),
+        card('Réparations (réf.)', this.mad((fin.reference_indicateurs || {}).reparations_mad), 'info'),
+        card('Temps d’arrêt', num(ff.temps_arret_h, ' h'), 'info'),
+        card('Valeur flotte', this.mad(ff.valeur_flotte_actuelle_mad), 'info'),
+      ],
+    };
+    const qd = ch.qualite_dimensions || {};
+    const chartDefsByRole = {
+      manager: [
+        { id: 'ch-veh', title: 'Flotte — statuts', type: 'doughnut', labels: ['Disponibles','En mission','En maintenance','Immobilisés'], data: [ch.vehicules_par_statut.disponibles, ch.vehicules_par_statut.en_mission, ch.vehicules_par_statut.en_maintenance, ch.vehicules_par_statut.immobilises], colors: ['#34D399','#60A5FA','#F87171','#FBBF24'] },
+        { id: 'ch-maint', title: 'Maintenance — types', type: 'bar', labels: ['Préventive','Corrective'], data: [ch.maintenance_par_type.preventive, ch.maintenance_par_type.corrective], colors: ['#34D399','#F59E0B'] },
+        { id: 'ch-fin', title: 'Finance — MAD', type: 'bar', labels: ['Entretien','Carburant','Revenus estimés'], data: [ch.finance_repartition.entretien_mad, ch.finance_repartition.carburant_mad, ch.finance_repartition.revenus_mad], colors: ['#F87171','#F59E0B','#34D399'] },
+        { id: 'ch-qual', title: 'Qualité — 5 dimensions', type: 'radar', labels: ['Urgence','Clarté','Pertinence','Fiabilité','Globale'], data: [qd.urgence||0, qd.clarte||0, qd.pertinence||0, qd.fiabilite||0, qd.globale||0], colors: ['rgba(96,165,250,0.25)'] },
+      ],
+      maintenance: [
+        { id: 'ch-maint', title: 'Maintenance préventive vs corrective', type: 'bar', labels: ['Préventive','Corrective'], data: [ch.maintenance_par_type.preventive, ch.maintenance_par_type.corrective], colors: ['#34D399','#F59E0B'] },
+        { id: 'ch-qual', title: 'Qualité des textes d’alerte', type: 'radar', labels: ['Urgence','Clarté','Pertinence','Fiabilité','Globale'], data: [qd.urgence||0, qd.clarte||0, qd.pertinence||0, qd.fiabilite||0, qd.globale||0], colors: ['rgba(52,211,153,0.25)'] },
+      ],
+      logistique: [
+        { id: 'ch-missions', title: 'Missions — statuts', type: 'doughnut', labels: ['Actives','Terminées','En retard'], data: [k.missions_actives, k.missions_terminees, k.missions_en_retard], colors: ['#60A5FA','#34D399','#F87171'] },
+        { id: 'ch-alerts', title: 'Alertes de référence — traitement', type: 'bar', labels: ['Traitées','Non répondues','Actives'], data: [logRef.alertes_traitees||0, logRef.alertes_non_repondues||0, logRef.alertes_actives||0], colors: ['#34D399','#FBBF24','#F87171'] },
+      ],
+      finance: [
+        { id: 'ch-fin', title: 'Finance (MAD) — Entretien / Carburant / Revenus', type: 'bar', labels: ['Entretien','Carburant','Revenus estimés'], data: [ch.finance_repartition.entretien_mad, ch.finance_repartition.carburant_mad, ch.finance_repartition.revenus_mad], colors: ['#F87171','#F59E0B','#34D399'] },
+      ],
+    };
+    const cards = cardsByRole[role] || cardsByRole.maintenance;
+    const defs = chartDefsByRole[role] || chartDefsByRole.maintenance;
+    const finRows = (fin.nominal_vs_reel || []).slice(0, 8).map(r => `<tr><td>${this.esc(r.poste)}</td><td>${this.mad(r.nominal_mad)}</td><td>${this.mad(r.reel_mad)}</td><td>${this.mad(r.ecart_mad)}</td><td><span class="tm-badge origin">${this.esc(r.data_origin)}</span></td></tr>`).join('');
+    const financeTable = role === 'finance' && finRows ? `<div class="tm-card tm-table-wrap" style="margin-top:14px"><div class="tm-card-title">Nominal vs Réel — coûts par famille</div><table class="tm-table"><thead><tr><th>Poste</th><th>Nominal</th><th>Réel</th><th>Écart</th><th>Origine</th></tr></thead><tbody>${finRows}</tbody></table></div>` : '';
+    const logNote = role === 'logistique' ? `<div class="tm-card" style="margin-top:14px;color:var(--text-1);font-size:12px;line-height:1.6"><b>Note de mesure :</b> ${this.esc(logRef.note || '')}</div>` : '';
+    const fleetGlobal = (fleetStatsRes.data && fleetStatsRes.data.global) || {};
+    const riskRows = ((topRiskRes.data && topRiskRes.data.vehicles) || []).map(r => {
+      const score = Number(r.score_max || 0);
+      const cls = score > 0.8 ? 'crit' : (score > 0.5 ? 'warn' : 'ok');
+      return `<tr><td><b>${this.esc(r.vehicule_id)}</b></td><td><span class="tm-badge ${cls}">${score.toFixed(2)}</span></td><td>${this.esc(r.niveau_risque || '—')}</td><td>${r.nb_interventions ?? '—'}</td><td>${r.nb_anomalies ?? 0}</td><td>${this.esc(String(r.derniere_intervention || '—'))}</td></tr>`;
+    }).join('');
+    const memorySection = (role === 'manager' || role === 'maintenance') ? `
+      <div class="tm-card" style="margin-top:14px"><div class="tm-card-title">Mémoire décisionnelle de référence <span class="tm-badge origin">20 runs figés</span></div>
+        <div class="tm-kpi-grid" style="margin-bottom:0">
+          <div><div class="tm-kpi-label">Emails envoyés</div><div class="tm-kpi-val info" style="font-size:18px">${qualRef.nb_emails ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">Appels effectués</div><div class="tm-kpi-val info" style="font-size:18px">${qualRef.nb_appels ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">WAIT (attente anti-spam)</div><div class="tm-kpi-val warn" style="font-size:18px">${qualRef.action_WAIT ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">NO_ACTION</div><div class="tm-kpi-val" style="font-size:18px">${qualRef.action_NO_ACTION ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">Réponses reçues</div><div class="tm-kpi-val ok" style="font-size:18px">${qualRef.nb_reponses ?? '—'}</div></div>
+        </div>
+      </div>` : '';
+    const fleetSection = (role === 'manager' || role === 'maintenance') ? `
+      <div class="tm-card" style="margin-top:14px"><div class="tm-card-title">Flotte — maintenance prédictive SQLite</div>
+        <div class="tm-kpi-grid" style="margin-bottom:12px">
+          <div><div class="tm-kpi-label">Enregistrements maintenance</div><div class="tm-kpi-val" style="font-size:18px">${fleetGlobal.total ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">Critique / élevé / modéré / faible</div><div style="font-size:13px;color:var(--text-1);margin-top:8px"><span class="tm-badge crit">Critique ${fleetGlobal.nb_critique ?? 0}</span> <span class="tm-badge warn">Élevé ${fleetGlobal.nb_eleve ?? 0}</span> <span class="tm-badge info">Modéré ${fleetGlobal.nb_modere ?? 0}</span> <span class="tm-badge ok">Faible ${fleetGlobal.nb_faible ?? 0}</span></div></div>
+          <div><div class="tm-kpi-label">Anomalies détectées</div><div class="tm-kpi-val warn" style="font-size:18px">${fleetGlobal.nb_anomalies ?? '—'}</div></div>
+          <div><div class="tm-kpi-label">Entretiens nécessaires</div><div class="tm-kpi-val danger" style="font-size:18px">${fleetGlobal.nb_entretien ?? '—'}</div></div>
+        </div>
+        <div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Véhicule</th><th>Score max</th><th>Niveau</th><th>Interventions</th><th>Anomalies</th><th>Dernière intervention</th></tr></thead><tbody>${riskRows || '<tr><td colspan="6" class="tm-empty">Aucun véhicule à risque.</td></tr>'}</tbody></table></div>
+      </div>` : '';
     el.innerHTML = `
       <div class="tm-page-head">
         <div>
           <h1 class="tm-page-title">Tableau de bord — ${this.esc(this.user.company_name)}</h1>
-          <div class="tm-page-sub">Espace <b>${this.esc(this.user.role)}</b> · Données strictement isolées à votre entreprise</div>
+          <div class="tm-page-sub">Vue <b>${this.esc(ROLE_LABELS[role] || role)}</b> · données isolées par entreprise</div>
         </div>
       </div>
-      <div class="tm-kpi-grid">
-        <div class="tm-card"><div class="tm-kpi-label">Véhicules totaux</div><div class="tm-kpi-val">${k.vehicules_total}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Disponibilité flotte</div><div class="tm-kpi-val ok">${k.taux_disponibilite_pct}%</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">En maintenance</div><div class="tm-kpi-val danger">${k.vehicules_en_maintenance}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Chauffeurs</div><div class="tm-kpi-val info">${k.chauffeurs_total}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Missions actives</div><div class="tm-kpi-val info">${k.missions_actives}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Alertes critiques</div><div class="tm-kpi-val danger">${k.alertes_critiques}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Dépenses totales</div><div class="tm-kpi-val warn">${this.mad(k.depenses_totales_mad)}</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Rentabilité nette</div><div class="tm-kpi-val ${k.rentabilite_nette_mad >= 0 ? 'ok' : 'danger'}">${this.mad(k.rentabilite_nette_mad)}</div></div>
-      </div>
-      <div class="tm-grid-2">
-        <div class="tm-card"><div class="tm-card-title">Répartition véhicules par statut</div><div class="tm-chart-box"><canvas id="ch-veh"></canvas></div></div>
-        <div class="tm-card"><div class="tm-card-title">Maintenance préventive vs corrective</div><div class="tm-chart-box"><canvas id="ch-maint"></canvas></div></div>
-        <div class="tm-card"><div class="tm-card-title">Finance (MAD) — Entretien / Carburant / Revenus</div><div class="tm-chart-box"><canvas id="ch-fin"></canvas></div></div>
-        <div class="tm-card"><div class="tm-card-title">Indicateurs de qualité opérationnelle</div><div class="tm-chart-box"><canvas id="ch-qual"></canvas></div></div>
-      </div>`;
+      <div class="tm-kpi-grid">${cards.join('')}</div>
+      <div class="tm-grid-2">${defs.map(d => `<div class="tm-card"><div class="tm-card-title">${d.title}</div><div class="tm-chart-box"><canvas id="${d.id}"></canvas></div></div>`).join('')}</div>
+      ${financeTable}${logNote}${memorySection}${fleetSection}`;
     if (window.Chart) {
       Chart.defaults.color = '#9DB2C6'; Chart.defaults.borderColor = '#24364A';
-      this.charts.push(new Chart(document.getElementById('ch-veh'), {
-        type: 'doughnut',
-        data: { labels: ['Disponibles','En mission','En maintenance','Immobilisés'], datasets: [{ data: [ch.vehicules_par_statut.disponibles, ch.vehicules_par_statut.en_mission, ch.vehicules_par_statut.en_maintenance, ch.vehicules_par_statut.immobilises], backgroundColor: ['#34D399','#60A5FA','#F87171','#FBBF24'] }] },
-        options: { maintainAspectRatio: false }
-      }));
-      this.charts.push(new Chart(document.getElementById('ch-maint'), {
-        type: 'bar',
-        data: { labels: ['Préventive','Corrective'], datasets: [{ label: 'Interventions', data: [ch.maintenance_par_type.preventive, ch.maintenance_par_type.corrective], backgroundColor: ['#34D399','#F59E0B'] }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { display: false } } }
-      }));
-      this.charts.push(new Chart(document.getElementById('ch-fin'), {
-        type: 'bar',
-        data: { labels: ['Entretien','Carburant','Revenus estimés'], datasets: [{ label: 'MAD', data: [ch.finance_repartition.entretien_mad, ch.finance_repartition.carburant_mad, ch.finance_repartition.revenus_mad], backgroundColor: ['#F87171','#F59E0B','#34D399'] }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { display: false } } }
-      }));
-      const qd = ch.qualite_dimensions || {};
-      this.charts.push(new Chart(document.getElementById('ch-qual'), {
-        type: 'radar',
-        data: { labels: ['Urgence','Clarté','Pertinence','Fiabilité','Globale'], datasets: [{ label: 'Score moyen', data: [qd.urgence||0, qd.clarte||0, qd.pertinence||0, qd.fiabilite||0, qd.globale||0], borderColor: '#60A5FA', backgroundColor: 'rgba(96,165,250,0.2)' }] },
-        options: { maintainAspectRatio: false, scales: { r: { beginAtZero: true } } }
-      }));
+      defs.forEach(d => {
+        const canvas = document.getElementById(d.id);
+        if (!canvas) return;
+        const dataset = { label: d.title, data: d.data, backgroundColor: d.colors, borderColor: d.type === 'radar' ? '#60A5FA' : d.colors, borderWidth: 1 };
+        const options = { maintainAspectRatio: false, plugins: { legend: { display: d.type === 'doughnut' } } };
+        if (d.type === 'radar') options.scales = { r: { beginAtZero: true } };
+        this.charts.push(new Chart(canvas, { type: d.type, data: { labels: d.labels, datasets: [dataset] }, options }));
+      });
     }
   },
 
@@ -302,7 +554,7 @@ const TM = {
     const res = await API.get('/api/companies');
     const c = res.data.find(x => x.id === this.user.company_id) || res.data[0];
     el.innerHTML = `
-      <div class="tm-page-head"><div><h1 class="tm-page-title">${this.esc(c.name)}</h1><div class="tm-page-sub">Votre session est verrouillée sur cette entreprise</div></div></div>
+      <div class="tm-page-head"><div><h1 class="tm-page-title">${this.esc(c.name)}</h1><div class="tm-page-sub">Entreprise actuellement sélectionnée — les données sont filtrées côté serveur</div></div></div>
       <div class="tm-kpi-grid">
         <div class="tm-card"><div class="tm-kpi-label">Siège</div><div class="tm-kpi-val info" style="font-size:18px">${this.esc(c.ville_siege||'—')}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Véhicules</div><div class="tm-kpi-val">${c.nb_vehicules}</div></div>
@@ -311,10 +563,47 @@ const TM = {
       </div>`;
   },
 
+  vehicleCard(v) {
+    const live = v.live;
+    const score = Number(v.score_max || 0);
+    const health = score > 0.8 ? 'crit' : (score > 0.5 ? 'warn' : 'ok');
+    const liveAlerts = (live && live.alerts) || [];
+    const alertCount = liveAlerts.length || Number(v.nb_anomalies || 0);
+    const moving = live && live.journey_status === 'running';
+    const stateLabel = moving ? 'En mouvement' : (v.statut_operationnel === 'en_mission' ? 'En mission' : (v.statut_operationnel === 'disponible' ? "À l'arrêt" : v.statut_operationnel));
+    const route = live && live.journey_status !== 'idle' ? `${live.origine} → ${live.destination}` : 'Aucune route active';
+    const etaMin = live && live.remaining_eta_h ? Math.max(0, Math.round(Number(live.remaining_eta_h) * 60)) : null;
+    const speed = live && moving ? `${Number(live.speed_kmh || 0).toFixed(0)} km/h` : '—';
+    const alertCls = liveAlerts.some(a => a.niveau === 'CRITIQUE') ? 'crit blink' : (alertCount ? 'warn' : 'ok');
+    return `<article class="tm-truck-card health-${health} ${moving ? 'live' : ''}" onclick="TM.openVehicleDetail('${this.esc(v.vehicule_id)}')">
+      <div class="tm-truck-top">
+        <div><div class="tm-truck-id">${this.esc(v.vehicule_id)}</div><div class="tm-truck-sub">${this.esc(v.marque)} ${this.esc(v.modele)} · ${this.esc(v.immatriculation || '—')}</div></div>
+        <span class="tm-badge ${alertCls}">${alertCount ? `${alertCount} alerte${alertCount > 1 ? 's' : ''}` : 'OK'}</span>
+      </div>
+      <div class="tm-truck-route">${moving ? '<span class="tm-badge info">LIVE</span> ' : ''}${this.esc(route)}</div>
+      <div class="tm-truck-metrics">
+        <span>État : <b>${this.esc(stateLabel)}</b></span>
+        <span>Vitesse : <b>${speed}</b></span>
+        <span>ETA : <b>${etaMin !== null ? `${etaMin} min` : '—'}</b></span>
+        <span>Score : <b class="tm-badge ${health === 'crit' ? 'crit' : health === 'warn' ? 'warn' : 'ok'}">${score.toFixed(2)}</b></span>
+      </div>
+      <div class="tm-truck-actions">
+        <span style="font-size:11px;color:var(--text-3)">${Number(v.kilometrage_km || 0).toLocaleString('fr-FR')} km</span>
+        <button class="tm-btn danger sm" onclick="event.stopPropagation();TM.deleteVehicle('${this.esc(v.vehicule_id)}')">Suppr.</button>
+      </div>
+    </article>`;
+  },
+
   /* ── 3. Fleet ─────────────────────────────────────────────────── */
   async render_fleet(el) {
     const qs = `?page=${this.fleetPage}&per_page=18&q=${encodeURIComponent(this.fleetSearch)}&statut=${encodeURIComponent(this.fleetStatus)}`;
     const res = await API.get(`/api/vehicles${qs}`);
+    let liveSnaps = [];
+    try {
+      liveSnaps = (await API.get('/api/simulator/fleet?limit=100')).data || [];
+    } catch (_) {}
+    const liveById = Object.fromEntries(liveSnaps.map(snap => [snap.truck_id, snap]));
+    res.data.forEach(v => { v.live = liveById[v.vehicule_id] || null; });
     const total = res.meta.total, pages = Math.max(1, Math.ceil(total / res.meta.per_page));
     el.innerHTML = `
       <div class="tm-page-head">
@@ -329,19 +618,8 @@ const TM = {
         </select>
         <button class="tm-btn secondary" onclick="TM.fleetSearch=document.getElementById('f-search').value;TM.fleetPage=1;TM.navigate('fleet');">Filtrer</button>
       </div>
-      <div class="tm-card tm-table-wrap">
-        <table class="tm-table">
-          <thead><tr><th>ID</th><th>Immatriculation</th><th>Modèle</th><th>KM</th><th>Score Max</th><th>Statut</th><th>Actions</th></tr></thead>
-          <tbody>${res.data.map(v => `
-            <tr>
-              <td><b>${this.esc(v.vehicule_id)}</b></td><td>${this.esc(v.immatriculation||'—')}</td>
-              <td>${this.esc(v.marque)} ${this.esc(v.modele)}</td><td>${Number(v.kilometrage_km||0).toLocaleString('fr-FR')}</td>
-              <td><span class="tm-badge ${v.score_max>0.8?'crit':v.score_max>0.5?'warn':'ok'}">${Number(v.score_max||0).toFixed(2)}</span></td>
-              <td>${this.statusBadge(v.statut_operationnel)}</td>
-              <td><button class="tm-btn secondary sm" onclick="TM.openVehicleDetail('${this.esc(v.vehicule_id)}')">Détails</button>
-                  <button class="tm-btn danger sm" onclick="TM.deleteVehicle('${this.esc(v.vehicule_id)}')">Suppr.</button></td>
-            </tr>`).join('') || '<tr><td colspan="7" class="tm-empty">Aucun véhicule.</td></tr>'}</tbody>
-        </table>
+      <div class="tm-truck-grid">
+        ${res.data.map(v => this.vehicleCard(v)).join('') || '<div class="tm-empty">Aucun véhicule.</div>'}
       </div>
       <div style="display:flex;justify-content:center;gap:10px;margin-top:14px;align-items:center">
         <button class="tm-btn secondary sm" ${this.fleetPage<=1?'disabled':''} onclick="TM.fleetPage--;TM.navigate('fleet')">← Précédent</button>
@@ -370,28 +648,179 @@ const TM = {
     if (!confirm(`Supprimer ${vid} ?`)) return;
     try { await API.del(`/api/vehicles/${vid}`); this.toast('Supprimé.'); this.navigate('fleet'); } catch (e) { this.toast(e.message); }
   },
+  _fmtSensor(value, digits = 1) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+    return Number(value).toFixed(digits).replace(/\.0$/, '');
+  },
+  _brakeFallback(value) {
+    if (typeof value === 'number') return value;
+    return { bon: 25, moyen: 60, mauvais: 85 }[String(value || '').toLowerCase()] ?? null;
+  },
+  vehicleTelemetryHtml(v, latest, live) {
+    const pick = (key, fallback = null) => live && live[key] !== undefined && live[key] !== null ? live[key] : fallback;
+    const source = live ? 'Télémétrie simulée live' : 'Dernier relevé SQLite';
+    const rawPressure = pick('pression_pneus', latest.pression_pneus);
+    const pressureNum = rawPressure === null || rawPressure === undefined ? 999 : Number(rawPressure);
+    const rawBattery = pick('etat_batterie', latest.etat_batterie);
+    const batteryNum = rawBattery === null || rawBattery === undefined ? 100 : Number(rawBattery);
+    const sensors = [
+      { label: 'Vitesse', value: live ? live.speed_kmh : null, unit: 'km/h', state: 'ok' },
+      { label: live ? 'Charge trajet' : 'Capacité', value: pick('load_tonnes', v.capacite_charge_t), unit: 't', state: Number(pick('load_tonnes', v.capacite_charge_t) || 0) > 36 ? 'crit' : 'ok' },
+      { label: live ? 'Distance trajet' : 'Kilométrage', value: pick('distance_covered_km', v.kilometrage_km), unit: 'km', state: 'ok' },
+      { label: 'Température moteur', value: pick('temperature_moteur', latest.temperature_moteur), unit: '°C', state: Number(pick('temperature_moteur', latest.temperature_moteur) || 0) > 105 ? 'crit' : (Number(pick('temperature_moteur', latest.temperature_moteur) || 0) > 95 ? 'warn' : 'ok') },
+      { label: 'Pression pneus', value: rawPressure, unit: 'psi', state: pressureNum < 90 ? 'crit' : (pressureNum < 100 ? 'warn' : 'ok') },
+      { label: 'Usure freins', value: pick('freins_usure_percent', this._brakeFallback(latest.etat_freins)), unit: '%', state: Number(pick('freins_usure_percent', this._brakeFallback(latest.etat_freins)) || 0) > 80 ? 'crit' : (Number(pick('freins_usure_percent', this._brakeFallback(latest.etat_freins)) || 0) > 60 ? 'warn' : 'ok') },
+      { label: 'Batterie', value: rawBattery, unit: '%', state: batteryNum < 20 ? 'crit' : (batteryNum < 40 ? 'warn' : 'ok') },
+      { label: 'Vibrations', value: pick('niveaux_vibration', latest.niveaux_vibration), unit: 'g', state: Number(pick('niveaux_vibration', latest.niveaux_vibration) || 0) > 6 ? 'crit' : (Number(pick('niveaux_vibration', latest.niveaux_vibration) || 0) > 4 ? 'warn' : 'ok') },
+      { label: 'Consommation', value: pick('consommation_carburant', latest.consommation_carburant), unit: 'L/100km', state: Number(pick('consommation_carburant', latest.consommation_carburant) || 0) > 38 ? 'crit' : (Number(pick('consommation_carburant', latest.consommation_carburant) || 0) > 33 ? 'warn' : 'ok') },
+    ];
+    return `<div style="margin-bottom:10px"><span class="tm-badge ${live ? 'info' : 'origin'}">${source}</span>${live ? ' <span class="tm-badge origin">data_origin=simulated</span>' : ''}</div>
+      <div class="tm-sensor-grid">${sensors.map(s => `<div class="tm-sensor ${s.state === 'crit' ? 'bad' : s.state === 'warn' ? 'warn' : ''}"><div class="tm-sensor-label">${s.label}</div><div class="tm-sensor-value">${this._fmtSensor(s.value)} <small>${s.unit}</small></div></div>`).join('')}</div>`;
+  },
+  _vehicleAlertLevel(raw) {
+    const x = String(raw || 'INFO').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    if (x.includes('CRIT') || x.includes('ARR')) return 'CRITIQUE';
+    if (x.includes('WARN') || x.includes('SURV')) return 'WARNING';
+    if (x.includes('NORMAL') || x === 'OK') return 'OK';
+    return 'INFO';
+  },
+  vehicleAlertsHtml(dbAlerts, liveAlerts) {
+    const liveRows = (liveAlerts || []).map(a => ({ date: 'Live', alerte: a.message || a.rule_id, niveau: this._vehicleAlertLevel(a.niveau), valeur: a.rule_id || '', origine: 'simulated' }));
+    const histRows = (dbAlerts || []).map(a => ({ date: a.date || '—', alerte: `${a.parametre || 'seuil'} (${a.lampe || '—'})`, niveau: this._vehicleAlertLevel(a.niveau_alerte), valeur: `${a.valeur_mesuree ?? '—'} / +${a.depassement ?? '—'}`, origine: 'sqlite' }));
+    const rows = liveRows.concat(histRows);
+    if (!rows.length) return '<div class="tm-empty">Aucune alerte enregistrée pour ce véhicule.</div>';
+    return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><select class="tm-select" id="vehicle-alert-filter" onchange="TM.filterVehicleAlerts(this.value)">
+      <option value="">Tous niveaux</option><option value="CRITIQUE">CRITIQUE</option><option value="WARNING">WARNING</option><option value="INFO">INFO</option><option value="OK">OK</option>
+    </select></div><div class="tm-table-wrap"><table class="tm-table"><thead><tr><th>Date</th><th>Alerte</th><th>Niveau</th><th>Valeur / dépassement</th><th>Origine</th></tr></thead><tbody>
+      ${rows.map(r => `<tr data-level="${r.niveau}"><td>${this.esc(String(r.date).slice(0, 19))}</td><td>${this.esc(r.alerte)}</td><td>${this.statusBadge(r.niveau)}</td><td>${this.esc(String(r.valeur))}</td><td><span class="tm-badge origin">${r.origine}</span></td></tr>`).join('')}
+    </tbody></table></div>`;
+  },
+  filterVehicleAlerts(level) {
+    document.querySelectorAll('#vehicle-tab-alerts tr[data-level]').forEach(row => {
+      row.style.display = !level || row.dataset.level === level ? '' : 'none';
+    });
+  },
   async openVehicleDetail(vid) {
     const res = await API.get(`/api/vehicles/${vid}`);
+    let live = null;
+    try {
+      const snaps = (await API.get('/api/simulator/fleet')).data || [];
+      live = snaps.find(s => s.truck_id === vid) || null;
+    } catch (_) {}
+    let reports = [];
+    try {
+      reports = (await API.get(`/api/reports?type=trajet_pdf&q=${encodeURIComponent(vid)}`)).data || [];
+    } catch (_) {}
     const v = res.data.vehicle, c = res.data.costs || {};
+    const maint = res.data.maintenance || [];
+    const latest = maint[0] || {};
+    const score = Math.max(0, ...maint.map(m => Number(m.score_predictif || 0)));
+    const scoreCls = score > 0.8 ? 'crit' : (score > 0.5 ? 'warn' : 'ok');
+    const cities = ['Tanger', 'Casablanca', 'Rabat', 'Tétouan', 'Fès', 'Marrakech', 'Agadir', 'Meknès', 'Oujda', 'Kénitra'];
+    const canStartTour = v.statut_operationnel === 'disponible' && (!live || live.journey_status !== 'running');
+    const reportHtml = reports.length
+      ? `<a class="tm-btn secondary sm" target="_blank" href="/api/reports/download/${encodeURIComponent(reports[0].filename)}">Voir le rapport PDF</a>`
+      : '<span class="tm-badge origin">Aucun rapport disponible</span>';
     this.openModal(`Fiche véhicule ${vid}`, `
-      <p style="margin-bottom:10px">${this.statusBadge(v.statut_operationnel)} · <b>${this.esc(v.immatriculation||'—')}</b></p>
-      <div class="tm-kpi-grid" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:22px;font-weight:800;color:var(--text-2)">${this.esc(v.vehicule_id)} <span style="font-size:12px;color:var(--text-1)">${this.esc(v.marque)} ${this.esc(v.modele)}</span></div>
+          <div style="margin-top:5px">${this.statusBadge(v.statut_operationnel)} · <b>${this.esc(v.immatriculation || '—')}</b></div>
+        </div>
+        <div style="min-width:190px">
+          <div class="tm-kpi-label">Score santé prédictif</div>
+          <div style="display:flex;align-items:center;gap:8px"><div class="tm-progress" style="flex:1"><div class="fill ${scoreCls === 'crit' ? 'crit' : ''}" style="width:${Math.round(score * 100)}%"></div></div><span class="tm-badge ${scoreCls}">${score.toFixed(2)}</span></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">${reportHtml}<span class="tm-badge origin">${live ? 'Camion live détecté' : 'Pas de flux live actif'}</span></div>
+      <div class="tm-tabs">
+        <button class="tm-tab active" data-vtab="telemetry" onclick="TM.switchVehicleTab('telemetry')">Télémétrie</button>
+        <button class="tm-tab" data-vtab="alerts" onclick="TM.switchVehicleTab('alerts')">Alertes</button>
+        <button class="tm-tab" data-vtab="tour" onclick="TM.switchVehicleTab('tour')">Destination / tournée</button>
+      </div>
+      <div id="vehicle-tab-telemetry">${this.vehicleTelemetryHtml(v, latest, live)}</div>
+      <div id="vehicle-tab-alerts" style="display:none">${this.vehicleAlertsHtml(res.data.alerts || [], live ? live.alerts : [])}</div>
+      <div id="vehicle-tab-tour" style="display:none">
+        <div class="tm-card-title">Choisir la prochaine destination (estimation)</div>
+        <div class="tm-form-grid">
+          <div class="tm-field"><label>Origine</label><select class="tm-select" id="est-origin">${cities.map(d => `<option ${d === 'Tanger' ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+          <div class="tm-field"><label>Destination</label><select class="tm-select" id="est-dest">${cities.filter(d => d !== 'Tanger').map(d => `<option>${d}</option>`).join('')}</select></div>
+          <div class="tm-field"><label>Type de cargaison</label><select class="tm-select" id="est-type"><option value="generale">Générale</option><option value="refrigeree">Réfrigérée</option></select></div>
+          <div class="tm-field"><label>Poids chargé : <b id="est-charge-val">20 t</b></label><input id="est-charge" type="range" min="0" max="40" step="1" value="20" oninput="document.getElementById('est-charge-val').textContent=this.value+' t'"></div>
+          <div class="tm-field"><label>Client stratégique</label><label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input id="est-client" type="checkbox"> Oui</label></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="tm-btn sm" onclick="TM.runTourEstimate('${this.esc(vid)}')">Estimer la tournée</button>
+          <button class="tm-btn secondary sm" id="btn-start-tour" data-can-start="${canStartTour ? '1' : '0'}" disabled onclick="TM.startVehicleTour('${this.esc(vid)}')">Démarrer cette tournée</button>
+        </div>
+        ${canStartTour ? '' : '<div class="tm-alert-banner warn">Le démarrage est réservé à un camion disponible et non déjà en mouvement.</div>'}
+        <div id="est-result" style="margin-top:12px"></div>
+      </div>
+      <div class="tm-kpi-grid" style="margin-top:14px;margin-bottom:0">
         <div class="tm-card"><div class="tm-kpi-label">Entretien</div><div class="tm-kpi-val warn" style="font-size:15px">${this.mad(c.entretien_mad)}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Carburant</div><div class="tm-kpi-val warn" style="font-size:15px">${this.mad(c.carburant_mad)}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Rentabilité</div><div class="tm-kpi-val ok" style="font-size:15px">${this.mad(c.rentabilite_mad)}</div></div>
-      </div>
-      <div class="tm-card-title">Estimer prochaine tournée</div>
-      <div class="tm-form-grid">
-        <div class="tm-field"><label>Destination</label><select class="tm-select" id="est-dest">${['Casablanca','Rabat','Tétouan','Fès','Marrakech','Agadir','Meknès','Oujda','Kénitra'].map(d=>`<option>${d}</option>`).join('')}</select></div>
-        <div class="tm-field"><label>Cargaison</label><select class="tm-select" id="est-type"><option value="generale">Générale</option><option value="refrigeree">Réfrigérée</option></select></div>
-        <div class="tm-field"><label>Charge (t)</label><input class="tm-input" id="est-charge" type="number" value="20"></div>
-      </div>
-      <button class="tm-btn sm" onclick="TM.runTourEstimate('${this.esc(vid)}')">Estimer</button><div id="est-result" style="margin-top:10px"></div>`);
+      </div>`, true);
+  },
+  switchVehicleTab(tab) {
+    ['telemetry', 'alerts', 'tour'].forEach(name => {
+      const panel = document.getElementById(`vehicle-tab-${name}`);
+      if (panel) panel.style.display = name === tab ? 'block' : 'none';
+    });
+    document.querySelectorAll('[data-vtab]').forEach(btn => btn.classList.toggle('active', btn.dataset.vtab === tab));
+  },
+  _tourPayload(vid) {
+    return {
+      vehicule_id: vid,
+      origine: document.getElementById('est-origin').value,
+      destination: document.getElementById('est-dest').value,
+      type_cargaison: document.getElementById('est-type').value,
+      charge_t: Number(document.getElementById('est-charge').value || 0),
+      client_strategique: document.getElementById('est-client').checked,
+    };
   },
   async runTourEstimate(vid) {
-    const res = await API.post('/api/simulator/estimate', { vehicule_id: vid, destination: document.getElementById('est-dest').value, type_cargaison: document.getElementById('est-type').value, charge_t: document.getElementById('est-charge').value });
-    const e = res.data;
-    document.getElementById('est-result').innerHTML = `<div class="tm-card" style="background:var(--bg-1)">Distance : <b>${e.distance_km} km</b> · Durée : <b>${e.duree_formatee}</b> · Carburant : <b>${this.mad(e.cout_carburant_mad)}</b> · Risques : <b>${this.mad(e.cout_risques_mad)}</b> · Risque : <b>${e.risque_estime}</b></div>`;
+    try {
+      const payload = this._tourPayload(vid);
+      const res = await API.post('/api/simulator/estimate', payload);
+      const e = res.data;
+      this.lastTourEstimate = { vid, payload, estimation: e };
+      const alertes = (e.alertes_probables || []).map(a => `<li>${this.esc(a)}</li>`).join('') || '<li>Aucune alerte probable détectée</li>';
+      document.getElementById('est-result').innerHTML = `<div class="tm-card" style="background:var(--bg-1)">
+        <div class="tm-card-title">Estimation [ESTIMATION] — ${this.esc(e.origine)} → ${this.esc(e.destination)}</div>
+        <div class="tm-table-wrap"><table class="tm-table"><tbody>
+          <tr><td>Distance estimée</td><td><b>${e.distance_km} km</b></td></tr>
+          <tr><td>Durée estimée</td><td><b>${this.esc(e.duree_formatee)}</b></td></tr>
+          <tr><td>Coût carburant</td><td><b>${this.mad(e.cout_carburant_mad)}</b></td></tr>
+          <tr><td>Coût risques</td><td><b>${this.mad(e.cout_risques_mad)}</b></td></tr>
+          <tr><td>Risque estimé</td><td><b>${this.esc(e.risque_estime)}</b></td></tr>
+        </tbody></table></div>
+        <div style="margin-top:8px"><b>Alertes probables</b><ul style="margin:6px 0 0 18px;color:var(--text-1)">${alertes}</ul></div>
+        <div style="font-size:11px;color:var(--text-3);margin-top:8px">${this.esc(e.disclaimer || 'Estimation de démonstration.')}</div>
+      </div>`;
+      const startBtn = document.getElementById('btn-start-tour');
+      startBtn.disabled = startBtn.dataset.canStart !== '1';
+    } catch (err) { this.toast(err.message); }
+  },
+  async startVehicleTour(vid) {
+    try {
+      if (!this.lastTourEstimate || this.lastTourEstimate.vid !== vid) {
+        await this.runTourEstimate(vid);
+      }
+      const payload = (this.lastTourEstimate && this.lastTourEstimate.payload) || this._tourPayload(vid);
+      await API.post('/api/simulator/start', {
+        truck_id: vid,
+        origine: payload.origine,
+        destination: payload.destination,
+        load_tonnes: payload.charge_t,
+        type_cargaison: payload.type_cargaison,
+        client_strategique: payload.client_strategique,
+        scenario_id: 'S01',
+      });
+      this.closeModal();
+      this.toast(`Tournée simulée démarrée pour ${vid}.`);
+      this.navigate('map');
+    } catch (err) { this.toast(err.message); }
   },
 
   /* ── 4. Drivers & 5. Employees ────────────────────────────────── */
@@ -438,48 +867,80 @@ const TM = {
   async render_logistics(el) {
     const res = await API.get('/api/logistics/overview');
     const m = res.data.missions, t = res.data.trips_historique;
-    el.innerHTML = `<div class="tm-page-head"><h1 class="tm-page-title">Logistique</h1></div>
+    const r = res.data.reference_logistique || {};
+    const pc = v => v === null || v === undefined ? 'N/D' : `${v}%`;
+    const nn = (v, suffix = '') => v === null || v === undefined ? 'N/D' : `${v}${suffix}`;
+    el.innerHTML = `<div class="tm-page-head"><div><h1 class="tm-page-title">Logistique</h1><div class="tm-page-sub">Données SQLite actives + indicateurs de référence v5.1.1 clairement marqués</div></div></div>
       <div class="tm-kpi-grid">
+        <div class="tm-card"><div class="tm-kpi-label">Livraisons à l'heure [proxy]</div><div class="tm-kpi-val ok">${pc(r.pct_livraisons_a_heure_proxy)}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Retard moyen</div><div class="tm-kpi-val warn">${nn(r.retard_moyen_min,' min')}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Attente moyenne / run</div><div class="tm-kpi-val warn">${nn(r.temps_attente_moyen_min,' min')}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">ETA moyen actif</div><div class="tm-kpi-val info">${nn(r.eta_moyen_actif_h,' h')}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Missions en cours</div><div class="tm-kpi-val info">${m.en_cours||0}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Trajets historiques</div><div class="tm-kpi-val">${t.nb_trajets}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Distance moyenne</div><div class="tm-kpi-val info">${t.distance_moy_km||0} km</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Délai moyen</div><div class="tm-kpi-val warn">${t.delai_moy_h||0} h</div></div>
-        <div class="tm-card"><div class="tm-kpi-label">Missions en cours</div><div class="tm-kpi-val ok">${m.en_cours||0}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Délai moyen historique</div><div class="tm-kpi-val warn">${t.delai_moy_h||0} h</div></div>
+      </div>
+      <div class="tm-grid-2" style="margin-top:14px">
+        <div class="tm-card"><div class="tm-card-title">Alertes de référence</div><div style="line-height:1.9;color:var(--text-1)">
+          Total : <b>${r.alertes_total ?? '—'}</b><br>Traitées : <b>${r.alertes_traitees ?? '—'}</b><br>Non répondues : <b>${r.alertes_non_repondues ?? '—'}</b><br>Actives : <b>${r.alertes_actives ?? '—'}</b><br>Délai moyen avant première action : <b>${nn(r.delai_premiere_action_moy_min,' min')}</b>
+        </div></div>
+        <div class="tm-card"><div class="tm-card-title">Note de mesure</div><p style="color:var(--text-1);line-height:1.65;font-size:13px">${this.esc(r.note || '')}</p><span class="tm-badge origin">${this.esc(r.data_origin || 'unavailable')}</span></div>
       </div>`;
   },
 
   /* ── 8. Multi-Truck Interactive Morocco Map (10+ trucks) ──────── */
   async render_map(el) {
-    const [scRes, fleetRes, vehRes] = await Promise.all([
+    const [scRes, fleetRes, vehRes, riskRes, activeRes] = await Promise.all([
       API.get('/api/simulator/scenarios'),
       API.get('/api/simulator/fleet'),
       API.get('/api/vehicles?per_page=100'),
+      API.get('/api/vehicles?per_page=100&sort=score_max&order=desc'),
+      API.get('/api/vehicles?per_page=100&statut=en_mission'),
     ]);
     this._mapScenarios = scRes.data || [];
     const fleet = fleetRes.data || [];
     const vehs = vehRes.data || [];
+    const mapVehById = new Map();
+    (activeRes.data || []).concat(riskRes.data || []).forEach(v => mapVehById.set(v.vehicule_id, v));
+    const mapVehs = Array.from(mapVehById.values());
     const cities = ['Tanger','Tétouan','Kénitra','Rabat','Casablanca','Fès','Meknès','Marrakech','Agadir','Oujda'];
     el.innerHTML = `<div class="tm-page-head"><div><h1 class="tm-page-title">Carte Maroc & Simulateur multi-camions</h1>
       <div class="tm-page-sub"><span class="tm-badge warn">POSITIONS SIMULÉES</span> Lancez autant de camions que souhaité (10+) · Survolez un marqueur pour ses infos</div></div></div>
-      <div class="tm-card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="tm-card tm-map-controls" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select class="tm-select" id="sim-truck" title="Véhicule">${vehs.map(v=>`<option value="${this.esc(v.vehicule_id)}">${this.esc(v.vehicule_id)} (${this.esc(v.immatriculation||'')})</option>`).join('')}</select>
         <select class="tm-select" id="sim-orig" title="Origine">${cities.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
         <span style="color:var(--text-1)">→</span>
         <select class="tm-select" id="sim-dest" title="Destination">${cities.map((c,i)=>`<option value="${c}" ${i===4?'selected':''}>${c}</option>`).join('')}</select>
         <button class="tm-btn" onclick="TM.simAction('start')">+ Lancer ce camion</button>
+        <select class="tm-select" id="map-filter" title="Filtrer les camions statiques" onchange="TM.mapDisplayFilter=this.value;TM.navigate('map')">
+          ${[['active_critique','Actifs + critiques'],['active_only','Actifs seulement'],['critique','Critiques seulement'],['risque','Actifs + à risque'],['tous','Tous (échantillon)']].map(([v,l]) => `<option value="${v}" ${this.mapDisplayFilter===v?'selected':''}>${l}</option>`).join('')}
+        </select>
+        <span class="tm-badge origin" id="map-filter-count">—</span>
         <button class="tm-btn danger secondary" onclick="TM.simAction('reset')">Tout réinitialiser</button>
       </div>
       <div class="tm-card" style="margin-bottom:12px" id="sim-bar"></div><div id="tm-map"></div>`;
     this._mapMarkers = {};
+    this._staticMarkers = {};
+    this._mapStaticVehs = mapVehs;
+    this._liveIdsKey = (fleet || []).map(t => t.truck_id).sort().join('|');
     this._updateFleetLegend(fleet);
     if (window.L) {
       this.map = L.map('tm-map').setView([33.2, -6.5], 6);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(this.map);
+      this._addStaticFleetMarkers(mapVehs, fleet);
+      this._addMapLegend();
       this._syncMapMarkers(fleet);
       this.simTimer = setInterval(async () => {
         if (document.hidden || this.currentView !== 'map') return;
         try {
           const r = await API.get('/api/simulator/fleet');
           const list = r.data || [];
+          const liveKey = list.map(t => t.truck_id).sort().join('|');
+          if (liveKey !== this._liveIdsKey) {
+            this._liveIdsKey = liveKey;
+            this._refreshStaticFleetMarkers(list);
+          }
           this._syncMapMarkers(list);
           this._updateFleetLegend(list);
           list.forEach(d => {
@@ -492,6 +953,69 @@ const TM = {
       }, 2500);
     }
   },
+  _staticTruckPosition(v, index) {
+    const coords = {
+      'Tanger': [35.7595, -5.8340], 'Tétouan': [35.5729, -5.3628], 'Kénitra': [34.2610, -6.5802],
+      'Rabat': [34.0209, -6.8416], 'Casablanca': [33.5731, -7.5898], 'Fès': [34.0181, -5.0078],
+      'Meknès': [33.8935, -5.5473], 'Marrakech': [31.6295, -7.9811], 'Agadir': [30.4278, -9.5981], 'Oujda': [34.6814, -1.9086],
+    };
+    const names = Object.keys(coords);
+    const numericId = parseInt(String(v.vehicule_id || '').replace(/\D/g, ''), 10) || index + 1;
+    const base = coords[names[numericId % names.length]];
+    const angle = ((numericId * 137.5) % 360) * Math.PI / 180;
+    const radius = 0.055 + (numericId % 5) * 0.022;
+    return [base[0] + Math.sin(angle) * radius, base[1] + Math.cos(angle) * radius, names[numericId % names.length]];
+  },
+  _refreshStaticFleetMarkers(liveFleet) {
+    Object.values(this._staticMarkers || {}).forEach(marker => this.map && this.map.removeLayer(marker));
+    this._staticMarkers = {};
+    this._addStaticFleetMarkers(this._mapStaticVehs || [], liveFleet || []);
+  },
+  _addStaticFleetMarkers(vehs, liveFleet) {
+    const liveIds = new Set((liveFleet || []).map(t => t.truck_id));
+    const mode = this.mapDisplayFilter || 'active_critique';
+    const isMission = v => v.statut_operationnel === 'en_mission';
+    const isCritical = v => Number(v.score_max || 0) > 0.8;
+    const isRisk = v => Number(v.score_max || 0) > 0.5;
+    const predicates = {
+      active_critique: v => isMission(v) || isCritical(v),
+      active_only: v => isMission(v),
+      critique: v => isCritical(v),
+      risque: v => isMission(v) || isRisk(v),
+      tous: () => true,
+    };
+    const caps = { active_critique: 25, active_only: 25, critique: 35, risque: 45, tous: 60 };
+    const filtered = (vehs || [])
+      .filter(predicates[mode] || predicates.active_critique)
+      .filter(v => !liveIds.has(v.vehicule_id))
+      .sort((a, b) => (Number(isMission(b)) - Number(isMission(a))) || (Number(b.score_max || 0) - Number(a.score_max || 0)))
+      .slice(0, caps[mode] || 25);
+    const countEl = document.getElementById('map-filter-count');
+    if (countEl) countEl.textContent = `${filtered.length} camion${filtered.length > 1 ? 's' : ''} statique${filtered.length > 1 ? 's' : ''}`;
+    filtered.forEach((v, index) => {
+      if (liveIds.has(v.vehicule_id)) return;
+      const [lat, lon, city] = this._staticTruckPosition(v, index);
+      const score = Number(v.score_max || 0);
+      const color = score > 0.8 ? '#F87171' : (score > 0.5 ? '#FBBF24' : '#34D399');
+      const state = v.statut_operationnel === 'en_mission' ? 'En mission' : (v.statut_operationnel === 'disponible' ? "À l'arrêt" : v.statut_operationnel);
+      const tip = `<b>${this.esc(v.vehicule_id)}</b> — ${Number(v.nb_anomalies || 0)} anomalie(s)<br>${this.esc(city)} · ${this.esc(state)} · Score ${score.toFixed(2)}`;
+      const marker = L.circleMarker([lat, lon], { radius: 5, color: '#0A1722', weight: 1, fillColor: color, fillOpacity: 0.76 }).addTo(this.map);
+      marker.bindTooltip(tip, { direction: 'top' });
+      marker.on('click', () => this.openVehicleDetail(v.vehicule_id));
+      this._staticMarkers[v.vehicule_id] = marker;
+    });
+  },
+  _addMapLegend() {
+    if (!window.L || !this.map) return;
+    const legend = L.control({ position: 'bottomright' });
+    legend.onAdd = () => {
+      const div = L.DomUtil.create('div');
+      div.style.cssText = 'background:rgba(10,23,34,.88);color:#F4F8FB;padding:9px 10px;border-radius:8px;border:1px solid #24364A;font-size:11px;line-height:1.7';
+      div.innerHTML = '<b>Légende flotte</b><br><span style="color:#34D399">●</span> Santé normale<br><span style="color:#FBBF24">●</span> Warning (0.5–0.8)<br><span style="color:#F87171">●</span> Critique (&gt;0.8)<br><span style="color:#60A5FA">●</span> Camion live animé';
+      return div;
+    };
+    legend.addTo(this.map);
+  },
   _updateFleetLegend(fleet) {
     const bar = document.getElementById('sim-bar'); if (!bar) return;
     if (!fleet.length) { bar.innerHTML = 'Aucun camion actif. Démarrez une mission ou un trajet simulé.'; return; }
@@ -501,7 +1025,14 @@ const TM = {
     </span>`).join('');
   },
   _syncMapMarkers(fleet) {
-    fleet.forEach(t => {
+    const activeIds = new Set((fleet || []).map(t => t.truck_id));
+    Object.keys(this._mapMarkers || {}).forEach(id => {
+      if (!activeIds.has(id)) {
+        this.map && this.map.removeLayer(this._mapMarkers[id]);
+        delete this._mapMarkers[id];
+      }
+    });
+    (fleet || []).forEach(t => {
       const tip = `<b>${this.esc(t.truck_id)}</b> · ${this.esc(t.origine)} → ${this.esc(t.destination)}<br>Prog: ${t.progress_percent}% · Vitesse: ${t.speed_kmh} km/h<br>Scénario: ${this.esc(t.scenario_label || t.scenario_id)}`;
       const isManager = this.user && this.user.role === 'manager';
       const scOpts = (this._mapScenarios || []).slice(0, 12).map(s => `<option value="${this.esc(s.id)}">${this.esc(s.label)}</option>`).join('');
@@ -512,6 +1043,7 @@ const TM = {
         ${isManager ? `<div style="margin-top:6px"><select id="pop-sc-${this.esc(t.truck_id)}" style="width:100%;margin-bottom:4px">${scOpts}</select>
         <button onclick="TM.injectOnTruck('${this.esc(t.truck_id)}')" style="padding:3px 8px;cursor:pointer">${tmIcon('scenarios', true)} Injecter scénario</button></div>` : ''}
         <button onclick="TM.genTruckReport('${this.esc(t.truck_id)}')" style="margin-top:6px;padding:3px 8px;cursor:pointer">${tmIcon('reports', true)} Rapport PDF</button>
+        <button onclick="TM.openVehicleDetail('${this.esc(t.truck_id)}')" style="margin-top:6px;padding:3px 8px;cursor:pointer">Fiche camion complète</button>
       </div>`;
       if (this._mapMarkers[t.truck_id]) {
         const m = this._mapMarkers[t.truck_id];
@@ -640,36 +1172,103 @@ const TM = {
   },
 
   /* ── 11. Notifications (clickable detail modal + PDF link) ─────── */
+  _notifTimestamp(n) {
+    const raw = String(n.created_at || '').replace(' ', 'T');
+    const t = Date.parse(raw);
+    return Number.isNaN(t) ? 0 : t;
+  },
+  _notificationGroups(rows) {
+    let filtered = rows || [];
+    if (this.notifPeriod !== 'all') {
+      const now = Date.now();
+      const cutoff = this.notifPeriod === 'today'
+        ? new Date().setHours(0, 0, 0, 0)
+        : now - 7 * 24 * 3600 * 1000;
+      filtered = filtered.filter(n => this._notifTimestamp(n) >= cutoff);
+    }
+    const byKey = new Map();
+    filtered.forEach(n => {
+      const key = n.alerte_id || `notif-${n.id}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, { ...n, children: [n], decision_count: 1, unresolved_count: n.is_resolved ? 0 : 1 });
+      } else {
+        const g = byKey.get(key);
+        g.children.push(n);
+        g.decision_count += 1;
+        g.unresolved_count += n.is_resolved ? 0 : 1;
+        if (!g.is_resolved) g.is_resolved = n.is_resolved ? g.is_resolved : 0;
+      }
+    });
+    return Array.from(byKey.values());
+  },
   async render_notifications(el) {
-    const res = await API.get('/api/notifications');
-    this._notifsCache = res.data || [];
-    el.innerHTML = `<div class="tm-page-head"><h1 class="tm-page-title">Notifications (${res.meta.unread_count} non lues)</h1><div class="tm-page-sub">Cliquez sur une notification pour afficher les détails complets</div></div>
-      <div class="tm-card tm-table-wrap"><table class="tm-table"><thead><tr><th>Niveau</th><th>Titre</th><th>Véhicule</th><th>Date</th><th>Statut</th></tr></thead>
+    const params = new URLSearchParams();
+    if (this.notifLevel) params.set('niveau', this.notifLevel);
+    if (this.notifFamily) params.set('famille', this.notifFamily);
+    if (this.notifUnreadOnly) params.set('unread', '1');
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    const res = await API.get(`/api/notifications${suffix}`);
+    const rawRows = res.data || [];
+    this._notifsCache = this._notificationGroups(rawRows);
+    const families = Array.from(new Set(Object.keys(FAMILLE_LABELS).concat(rawRows.map(n => n.famille).filter(Boolean))));
+    el.innerHTML = `<div class="tm-page-head"><div><h1 class="tm-page-title">Notifications (${res.meta.unread_count} non lues)</h1><div class="tm-page-sub">Alertes groupées par identifiant, avec filtres métier et accusés de traitement locaux/serveur</div></div></div>
+      <div class="tm-card" style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select class="tm-select" onchange="TM.notifLevel=this.value;TM.navigate('notifications')">
+          <option value="">Tous niveaux</option>${['CRITIQUE','WARNING','INFO','OK'].map(x => `<option ${this.notifLevel===x?'selected':''}>${x}</option>`).join('')}
+        </select>
+        <select class="tm-select" onchange="TM.notifFamily=this.value;TM.navigate('notifications')">
+          <option value="">Toutes familles</option>${families.map(f => `<option value="${this.esc(f)}" ${this.notifFamily===f?'selected':''}>${this.esc(FAMILLE_LABELS[f] || f)}</option>`).join('')}
+        </select>
+        <select class="tm-select" onchange="TM.notifPeriod=this.value;TM.navigate('notifications')">
+          <option value="all" ${this.notifPeriod==='all'?'selected':''}>Toute période</option>
+          <option value="today" ${this.notifPeriod==='today'?'selected':''}>Aujourd'hui</option>
+          <option value="7d" ${this.notifPeriod==='7d'?'selected':''}>7 derniers jours</option>
+        </select>
+        <label style="display:flex;gap:6px;align-items:center;color:var(--text-1);font-size:12px"><input type="checkbox" ${this.notifUnreadOnly?'checked':''} onchange="TM.notifUnreadOnly=this.checked;TM.navigate('notifications')"> Non vues seulement</label>
+      </div>
+      <div class="tm-card tm-table-wrap"><table class="tm-table"><thead><tr><th>Niveau</th><th>Alerte groupée</th><th>Famille</th><th>Véhicule</th><th>Date</th><th>Statut</th></tr></thead>
       <tbody>${this._notifsCache.map((n,i)=>`
-        <tr class="tm-notif-row" style="opacity:${n.is_resolved?'0.6':'1'}" onclick="TM.openNotifDetail(${i})">
+        <tr class="tm-notif-row" style="opacity:${n.unresolved_count?'1':'0.62'}" onclick="TM.openNotifDetail(${i})">
           <td>${this.statusBadge(n.niveau)}</td>
-          <td><b>${this.esc(n.titre)}</b></td>
+          <td><b>${this.esc(n.titre)}</b>${n.decision_count>1?`<div style="font-size:11px;color:var(--text-3)">${n.decision_count} décisions / événements</div>`:''}</td>
+          <td>${this.esc(FAMILLE_LABELS[n.famille] || n.famille || '—')}</td>
           <td>${this.esc(n.vehicule_id||'—')}</td>
           <td>${this.esc(String(n.created_at||'').slice(0,16))}</td>
-          <td>${n.is_resolved?'<span class="tm-badge ok">Traitée</span>':'<span class="tm-badge warn">Active</span>'}</td>
-        </tr>`).join('') || '<tr><td colspan="5" class="tm-empty">Aucune notification.</td></tr>'}
+          <td>${n.unresolved_count?'<span class="tm-badge warn">Active</span>':'<span class="tm-badge ok">Traitée</span>'}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="tm-empty">Aucune notification pour ces filtres.</td></tr>'}
       </tbody></table></div>`;
   },
   async openNotifDetail(idx) {
     const n = this._notifsCache[idx]; if (!n) return;
-    if (!n.is_read) { try { await API.post(`/api/notifications/${n.id}/read`); this.refreshNotifBadge(); } catch (_) {} }
+    const children = n.children || [n];
+    await Promise.all(children.filter(x => !x.is_read).map(x => API.post(`/api/notifications/${x.id}/read`).then(() => { x.is_read = 1; }).catch(() => null)));
+    this.refreshNotifBadge();
     const pdfMatch = String(n.raison_decision || '').startsWith('PDF:') ? n.raison_decision.slice(4) : null;
+    const sorted = children.slice().sort((a,b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const chain = sorted.map((x, i) => `<div style="display:flex;gap:8px;margin:7px 0;align-items:flex-start">
+      <span class="tm-badge ${i===0?'info':'origin'}">${i===0?'OUVERTURE':'ÉVÉNEMENT'}</span>
+      <div><div style="font-size:13px">${this.esc(x.titre)}</div><div style="font-size:11px;color:var(--text-3)">${this.esc(String(x.created_at || '—').slice(0,19))}</div></div>
+    </div>`).join('');
+    const excerpt = String(n.message || '').slice(0, 220);
     this.openModal(n.titre, `
-      <p style="margin-bottom:10px">${this.statusBadge(n.niveau)} · Catégorie : <b>${this.esc(n.categorie)}</b> · Origine : <b>${this.esc(n.origine)}</b></p>
-      <div class="tm-card" style="background:var(--bg-1);margin-bottom:12px">
-        <p style="margin-bottom:8px">${this.esc(n.message)}</p>
-        <div style="font-size:12px;color:var(--text-1)">Véhicule : <b>${this.esc(n.vehicule_id||'—')}</b> · Alerte : <code>${this.esc(n.alerte_id||'—')}</code> · Date : ${this.esc(n.created_at||'—')}</div>
-        ${n.raison_decision && !pdfMatch ? `<div style="font-size:12px;margin-top:6px">Justification : <code>${this.esc(n.raison_decision)}</code></div>` : ''}
+      <p style="margin-bottom:10px">${this.statusBadge(n.niveau)} · Famille : <b>${this.esc(FAMILLE_LABELS[n.famille] || n.famille || '—')}</b> · Origine : <b>${this.esc(n.origine)}</b></p>
+      <div class="tm-grid-2" style="margin-bottom:12px">
+        <div class="tm-card" style="background:var(--bg-1)"><div class="tm-kpi-label">Mémoire de l'alerte</div><div style="font-size:13px;line-height:1.7">${children.length} décision(s)/événement(s)<br>${children.filter(x => !x.is_read).length} non lu(s)<br>Statut : <b>${n.unresolved_count ? 'active' : 'traitée'}</b></div></div>
+        <div class="tm-card" style="background:var(--bg-1)"><div class="tm-kpi-label">Dernier texte</div><div style="font-size:13px;font-style:italic;color:var(--text-1);line-height:1.55">${this.esc(excerpt)}${String(n.message || '').length > 220 ? '…' : ''}</div></div>
       </div>
+      <div class="tm-card" style="background:var(--bg-1);margin-bottom:12px"><div class="tm-kpi-label" style="margin-bottom:6px">Chaîne des décisions</div>${chain}</div>
+      <div style="font-size:12px;color:var(--text-1);margin-bottom:12px">Véhicule : <b>${this.esc(n.vehicule_id||'—')}</b> · Alerte : <code>${this.esc(n.alerte_id||'—')}</code>${n.raison_decision && !pdfMatch ? `<br>Raison de la dernière décision : <code>${this.esc(n.raison_decision)}</code>` : ''}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${pdfMatch ? `<a class="tm-btn" href="/api/reports/download/${encodeURIComponent(pdfMatch)}" target="_blank">${tmIcon('reports', true)} Ouvrir le rapport PDF</a>` : ''}
-        ${!n.is_resolved ? `<button class="tm-btn secondary" onclick="API.post('/api/notifications/${n.id}/resolve').then(()=>{TM.closeModal();TM.toast('Notification traitée.');TM.navigate('notifications');})">Marquer comme traitée</button>` : '<span class="tm-badge ok">Déjà traitée</span>'}
+        ${n.unresolved_count ? `<button class="tm-btn secondary" onclick="TM.resolveNotificationGroup(${idx})">Marquer comme traitée</button>` : '<span class="tm-badge ok">Déjà traitée</span>'}
       </div>`);
+  },
+  async resolveNotificationGroup(idx) {
+    const n = this._notifsCache[idx]; if (!n) return;
+    await Promise.all((n.children || [n]).map(x => API.post(`/api/notifications/${x.id}/resolve`).catch(() => null)));
+    this.closeModal();
+    this.toast('Notification groupée marquée comme traitée.');
+    this.navigate('notifications');
   },
 
   /* ── 12. Operational Quality (clean, no test jargon) ──────────── */
@@ -683,6 +1282,9 @@ const TM = {
         <div class="tm-card"><div class="tm-kpi-label">Pertinence</div><div class="tm-kpi-val info">${d.pertinence ?? '—'}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Fiabilité</div><div class="tm-kpi-val info">${d.fiabilite ?? '—'}</div></div>
         <div class="tm-card"><div class="tm-kpi-label">Score global</div><div class="tm-kpi-val ok">${d.globale ?? '—'}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Adéquation au contexte</div><div class="tm-kpi-val info">${(ov.data.reference && ov.data.reference.resume && ov.data.reference.resume.qualite_adequation_moy) ?? '—'}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Replis gabarit</div><div class="tm-kpi-val warn">${ov.data.nb_replis_gabarit ?? '—'}</div></div>
+        <div class="tm-card"><div class="tm-kpi-label">Textes avec défaut</div><div class="tm-kpi-val ${ov.data.nb_textes_defauts ? 'danger' : 'ok'}">${ov.data.nb_textes_defauts ?? '—'}</div></div>
       </div>
       <div class="tm-card"><p style="color:var(--text-1);line-height:1.6">Les indicateurs ci-dessus synthétisent la qualité des communications opérationnelles (précision de l'urgence, lisibilité, pertinence de l'action et conformité aux données techniques).</p></div>`;
   },
@@ -817,7 +1419,7 @@ const TM = {
           <p style="margin-bottom:6px"><b>Utilisateur :</b> ${this.esc(this.user.username)}</p>
           <p style="margin-bottom:6px"><b>Entreprise :</b> ${this.esc(this.user.company_name)}</p>
           <p style="margin-bottom:12px"><b>Rôle :</b> ${this.esc(this.user.role)}</p>
-          <button class="tm-btn secondary sm" onclick="TM.startTour()">Lancer le guide interactif</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="tm-btn secondary sm" onclick="TM.openOnboarding(true)">Revoir l’onboarding</button><button class="tm-btn secondary sm" onclick="TM.startTour()">Lancer le guide interactif</button></div>
         </div>
         <div class="tm-card">
           <div class="tm-card-title">Paramètres métier (estimations)</div>
@@ -827,11 +1429,13 @@ const TM = {
             <div class="tm-field"><label>Vitesse nominale (km/h)</label><input class="tm-input" id="set-vit" type="number" value="${p.vitesse_nominale_kmh??60}"></div>
             <div class="tm-field"><label>Limite légale (t)</label><input class="tm-input" id="set-lim" type="number" value="${p.limite_legale_t??36}"></div>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;margin:10px 0;color:var(--text-1);font-size:12px"><input id="set-auto-tours" type="checkbox" ${localStorage.getItem('truckmind_auto_page_tours')==='true'?'checked':''}> Afficher automatiquement les guides de page après l’onboarding</label>
           <button class="tm-btn sm" onclick="TM.saveSettings()">Enregistrer</button>
         </div>
       </div>`;
   },
   async saveSettings() {
+    localStorage.setItem('truckmind_auto_page_tours', document.getElementById('set-auto-tours')?.checked ? 'true' : 'false');
     await API.post('/api/settings', {
       prix_gazole_mad_l: document.getElementById('set-gaz').value,
       conso_l_par_km: document.getElementById('set-conso').value,
@@ -843,6 +1447,11 @@ const TM = {
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
+  // On narrow screens the sidebar is an off-canvas overlay: start collapsed so
+  // it never covers or compresses the operational content.
+  if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
+    document.getElementById('tm-sidebar').classList.add('collapsed');
+  }
   // Hydrate all static SVG icons
   if (window.tmIcon) {
     document.querySelectorAll('[data-icon]').forEach(el => {
@@ -855,15 +1464,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.querySelectorAll('.tm-nav-item').forEach(btn => {
     btn.addEventListener('click', () => TM.navigate(btn.dataset.view));
   });
+  let authenticated = false;
   try {
     const res = await fetch('/api/auth/me');
     const json = await res.json();
     if (json.data && json.data.authenticated) {
-      TM.applySession(json.data.user);
-      const legacyView = window.location.pathname === '/simulator'
-        ? 'map'
-        : (window.location.pathname === '/notifications' ? 'notifications' : 'dashboard');
-      TM.navigate(legacyView);
+      TM.applySession(json.data.user, true);
+      authenticated = true;
     }
   } catch (_) {}
+  if (!authenticated) {
+    // Spec v6: the demo can be used immediately; no login is required.
+    TM.applyLocalProfile();
+  }
+  const legacyView = window.location.pathname === '/simulator'
+    ? 'map'
+    : (window.location.pathname === '/notifications' ? 'notifications' : 'dashboard');
+  TM.navigate(legacyView);
+  if (localStorage.getItem('truckmind_onboarding_done') !== 'true') {
+    setTimeout(() => TM.openOnboarding(), 350);
+  }
 });

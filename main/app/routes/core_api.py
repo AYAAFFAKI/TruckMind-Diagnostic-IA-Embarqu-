@@ -6,6 +6,7 @@ from app.schemas.validators import get_company_id, require_str
 from app.services.business_config import MOROCCO_CITIES
 from app.services.finance_service import get_finance_summary, get_profitability_by_vehicle
 from app.services.quality_service import get_quality_overview, list_quality_evaluations
+from app.services.logistics_service import get_logistics_reference_metrics
 from app.services.report_service import generate_html_trip_report, generate_summary_pdf, list_reports, resolve_report_file
 
 bp = Blueprint("core_api", __name__, url_prefix="/api")
@@ -153,6 +154,7 @@ def api_logistics_overview():
         "cities": MOROCCO_CITIES,
         "vehicules_disponibles_sample": dispo_veh,
         "chauffeurs_recommandes": dispo_drv,
+        "reference_logistique": get_logistics_reference_metrics(cid),
         "note_optimisation": "Recommandation basée sur la disponibilité réelle et l'expérience (tri SQL simple, pas d'algorithme d'optimisation combinatoire).",
     }, meta={"company_id": cid})
 

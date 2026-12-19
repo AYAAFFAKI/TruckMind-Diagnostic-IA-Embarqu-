@@ -67,12 +67,23 @@ def get_finance_summary(company_id: str) -> dict:
             raw = json.loads(ref_path.read_text(encoding="utf-8"))
             fam_totals = Counter()
             runs = raw.get("runs") or []
-            for run in runs:
-                for dec in run.get("decisions") or []:
-                    imp = dec.get("impact")
-                    if isinstance(imp, dict) and isinstance(imp.get("cout_estime_mad"), (int, float)):
-                        fam = dec.get("famille") or "autres"
-                        fam_totals[fam] += float(imp["cout_estime_mad"])
+            # In the frozen v5.1.1 result file, financial impacts are attached
+            # to `evenements_textes[*].evt.impact`, not to the decision objects.
+            for item in (raw.get("evenements_textes") or {}).values():
+                evt = item.get("evt") or {}
+                imp = evt.get("impact")
+                if isinstance(imp, dict) and isinstance(imp.get("cout_estime_mad"), (int, float)):
+                    fam = evt.get("famille") or item.get("famille") or "autres"
+                    fam = {"temperature_moteur": "moteur", "livraison": "retard_livraison"}.get(fam, fam)
+                    fam_totals[fam] += float(imp["cout_estime_mad"])
+            # Backward-compatible fallback for older result exports.
+            if not fam_totals:
+                for run in runs:
+                    for dec in run.get("decisions") or []:
+                        imp = dec.get("impact")
+                        if isinstance(imp, dict) and isinstance(imp.get("cout_estime_mad"), (int, float)):
+                            fam = dec.get("famille") or "autres"
+                            fam_totals[fam] += float(imp["cout_estime_mad"])
             if fam_totals:
                 total_incidents_runs = round(sum(fam_totals.values()), 2)
                 cout_incidents_moy_run = round(total_incidents_runs / max(len(runs), 1), 2)
@@ -100,6 +111,18 @@ def get_finance_summary(company_id: str) -> dict:
             "data_origin": "real",
         })
 
+    fam_amounts = {
+        row.get("famille"): float(row.get("reel_mad") or 0.0)
+        for row in nominal_vs_reel
+        if row.get("data_origin") == "estimated"
+    }
+    reference_indicateurs = {
+        "amendes_mad": round(fam_amounts.get("surcharge", 0.0), 2),
+        "penalites_mad": round(fam_amounts.get("retard_livraison", 0.0), 2),
+        "reparations_mad": round(sum(fam_amounts.get(f, 0.0) for f in ("moteur", "freins", "pneus", "batterie")), 2),
+        "data_origin": "estimated" if fam_amounts else "unavailable",
+    }
+
     return {
         "company_id": company_id,
         "currency": "MAD",
@@ -120,6 +143,7 @@ def get_finance_summary(company_id: str) -> dict:
             "moyen_par_run_mad": cout_incidents_moy_run,
             "data_origin": "estimated" if total_incidents_runs is not None else "unavailable",
         },
+        "reference_indicateurs": reference_indicateurs,
         "nominal_vs_reel": nominal_vs_reel,
         "parametres": {
             "prix_gazole_mad_l": PARAMS_IMPACT["prix_gazole_mad_l"],

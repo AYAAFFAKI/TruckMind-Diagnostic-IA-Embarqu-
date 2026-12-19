@@ -106,7 +106,10 @@ a:hover { text-decoration: underline; }
 .tm-table tr:hover td { background: rgba(26,51,74,.45); }
 
 /* Map */
-#tm-map { height: 520px; width: 100%; border-radius: var(--radius-card); border: 1px solid var(--border-1); z-index: 1; }
+#tm-map { height: clamp(380px, calc(100vh - 270px), 620px); width: 100%; border-radius: var(--radius-card); border: 1px solid var(--border-1); z-index: 1; }
+.tm-map-controls .tm-select { max-width: 190px; min-width: 118px; }
+.tm-map-controls #sim-truck { flex: 1 1 170px; max-width: 245px; }
+.tm-map-controls #map-filter { flex: 0 1 165px; }
 
 /* Chat */
 .tm-chat-box { display: flex; flex-direction: column; height: calc(100vh - 200px); min-height: 420px; }
@@ -143,9 +146,18 @@ a:hover { text-decoration: underline; }
 /* Responsive */
 @media (max-width: 900px) {
   .tm-sidebar { position: fixed; top: var(--header-h); left: 0; bottom: 0; z-index: 40; }
-  .tm-hdr-control .lbl { display: none; }
+  .tm-header { gap: 8px; padding: 0 10px; }
+  .tm-brand { min-width: 0; }
+  .tm-brand > div { display: none; }
+  .tm-hdr-control .lbl, .tm-session-badge, #btn-logout { display: none !important; }
+  .tm-hdr-control .tm-select { max-width: 126px; padding: 7px 8px; }
   .tm-grid-2 { grid-template-columns: 1fr; }
   .tm-chat-layout { grid-template-columns: 1fr !important; }
+}
+
+@media (max-width: 520px) {
+  .tm-hdr-control .tm-select { max-width: 104px; font-size: 12px; }
+  .tm-header { gap: 6px; }
 }
 
 /* Login Screen */
@@ -214,3 +226,66 @@ a:hover { text-decoration: underline; }
 .tm-msg-meta { display: flex; justify-content: flex-end; margin-top: 6px; }
 .tm-copy-btn { background: transparent; border: 1px solid var(--border-1); color: var(--text-1); border-radius: 4px; padding: 2px 7px; font-size: 10px; cursor: pointer; }
 .tm-copy-btn:hover { border-color: var(--accent-primary); color: var(--text-2); }
+
+/* First-launch onboarding */
+.tm-onboarding-modal { max-width: 620px; min-height: 430px; display: flex; flex-direction: column; }
+.tm-onboarding-hero {
+  display: flex; gap: 14px; align-items: flex-start; background: var(--bg-1);
+  border: 1px solid var(--border-1); border-radius: 10px; padding: 18px; margin-bottom: 16px;
+}
+.tm-onboarding-icon {
+  width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(245,158,11,.14); color: var(--accent-primary); border: 1px solid rgba(245,158,11,.35);
+}
+.tm-onboarding-step-title { font-size: 18px; color: var(--text-2); font-weight: 700; margin-bottom: 6px; }
+.tm-onboarding-step-text { color: var(--text-1); line-height: 1.65; font-size: 14px; }
+.tm-onboarding-foot { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 16px; }
+.tm-onboarding-dots { display: flex; gap: 6px; align-items: center; }
+.tm-onboarding-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--bg-4); }
+.tm-onboarding-dot.active { width: 22px; background: var(--accent-primary); }
+.tm-hdr-control select { padding: 5px 8px; font-size: 12px; max-width: 145px; }
+
+/* Clickable fleet truck cards */
+.tm-truck-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+  gap: 12px;
+}
+.tm-truck-card {
+  position: relative;
+  min-height: 128px;
+  padding: 13px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-1);
+  border-left: 4px solid var(--accent-success);
+  cursor: pointer;
+  transition: transform .2s ease-in-out, background .2s ease-in-out, border-color .2s ease-in-out;
+}
+.tm-truck-card:hover { background: var(--bg-3); transform: translateY(-2px); }
+.tm-truck-card.health-warn { border-left-color: var(--accent-secondary); }
+.tm-truck-card.health-crit { border-left-color: var(--accent-danger); }
+.tm-truck-card.live { box-shadow: 0 0 0 1px rgba(96,165,250,.18), 0 8px 22px rgba(0,0,0,.18); }
+.tm-truck-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.tm-truck-id { font-size: 19px; font-weight: 750; color: var(--text-2); letter-spacing: .02em; }
+.tm-truck-sub { margin-top: 3px; color: var(--text-1); font-size: 12px; }
+.tm-truck-route { margin: 10px 0 7px; font-size: 13px; color: var(--text-0); min-height: 18px; }
+.tm-truck-metrics { display: flex; flex-wrap: wrap; gap: 7px 12px; color: var(--text-1); font-size: 12px; }
+.tm-truck-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.tm-badge.blink { animation: tmBlink 1.2s infinite; }
+
+/* Vehicle modal tabs */
+.tm-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border-1); margin-bottom: 14px; }
+.tm-tab {
+  border: 0; background: transparent; color: var(--text-1); padding: 9px 12px;
+  border-bottom: 2px solid transparent; cursor: pointer; font: inherit; font-size: 13px;
+}
+.tm-tab.active { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
+.tm-sensor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 9px; }
+.tm-sensor { padding: 10px; border-radius: 8px; background: var(--bg-1); border: 1px solid var(--border-1); }
+.tm-sensor.bad { border-color: rgba(248,113,113,.55); background: var(--badge-crit-bg); }
+.tm-sensor-label { color: var(--text-1); font-size: 11px; margin-bottom: 4px; }
+.tm-sensor-value { color: var(--text-2); font-weight: 700; font-size: 15px; }
+.tm-modal.wide { width: 100%; height: 100%; max-width: none; max-height: none; }
+.tm-sensor.warn { border-color: rgba(251,191,36,.55); background: var(--badge-warn-bg); }

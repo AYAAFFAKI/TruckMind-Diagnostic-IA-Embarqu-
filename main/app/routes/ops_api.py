@@ -203,11 +203,23 @@ def list_thresholds():
 
 
 # ─── Notifications ──────────────────────────────────────────────────
+def _notification_category_for_family(famille: str) -> str:
+    """Map alert families to business categories for meaningful role filtering."""
+    fam = str(famille or "").lower()
+    if fam in {"moteur", "freins", "pneus", "batterie", "chaine_froid", "carburant", "maintenance"}:
+        return "maintenance"
+    if fam in {"securite"}:
+        return "securite"
+    if fam in {"retard_livraison", "surcharge", "rapport", "logistique"}:
+        return "logistique"
+    return "incident"
+
+
 @bp.route("/notifications")
 def list_notifications():
     from flask import session
     cid = get_company_id()
-    role = session.get("role")
+    role = session.get("role") or request.args.get("role", "").strip() or None
     niveau = request.args.get("niveau", "").strip()
     famille = request.args.get("famille", "").strip()
     unread_only = request.args.get("unread", "").lower() in ("1", "true")
@@ -215,7 +227,7 @@ def list_notifications():
     params = [cid]
     # Role-scoped filtering when authenticated (manager sees everything)
     if role == "maintenance":
-        sql += " AND (categorie IN ('maintenance','incident') OR famille IN ('moteur','freins','pneus','batterie','chaine_froid','carburant'))"
+        sql += " AND (categorie = 'maintenance' OR famille IN ('moteur','freins','pneus','batterie','chaine_froid','carburant'))"
     elif role == "logistique":
         sql += " AND (categorie IN ('logistique','securite') OR famille IN ('retard_livraison','surcharge','securite','rapport'))"
     elif role == "finance":
@@ -266,16 +278,52 @@ def sim_estimate():
     cid = get_company_id(data.get("company_id"))
     vid = data.get("vehicule_id")
     score = 0.0
+    nb_live_crit = 0
     if vid:
-        r = query_one("SELECT MAX(score_predictif) AS s FROM maintenance WHERE vehicule_id = ? AND company_id = ?", (vid.upper(), cid))
+        vid = str(vid).upper()
+        r = query_one("SELECT MAX(score_predictif) AS s FROM maintenance WHERE vehicule_id = ? AND company_id = ?", (vid, cid))
         score = float((r or {}).get("s") or 0.0)
+        # If the truck is live in the simulator, fold its current sensor-derived
+        # alerts into the estimate instead of relying only on historical maintenance.
+        snap = next((x for x in get_fleet_snapshots(company_id=cid, step_running=False) if x.get("truck_id") == vid), None)
+        if snap:
+            live_alerts = snap.get("alerts") or []
+            nb_live_crit = sum(1 for a in live_alerts if a.get("niveau") == "CRITIQUE")
+
+            def live_num(key, default):
+                val = snap.get(key)
+                return float(default if val is None else val)
+
+            moderate_sensor = (
+                live_num("temperature_moteur", 0) > 95
+                or live_num("freins_usure_percent", 0) > 60
+                or live_num("niveaux_vibration", 0) > 4
+                or live_num("consommation_carburant", 0) > 33
+                or live_num("pression_pneus", 999) < 100
+                or live_num("etat_batterie", 100) < 40
+            )
+            critical_sensor = (
+                live_num("temperature_moteur", 0) > 105
+                or live_num("freins_usure_percent", 0) > 80
+                or live_num("niveaux_vibration", 0) > 6
+                or live_num("pression_pneus", 999) < 90
+                or live_num("etat_batterie", 100) < 20
+            )
+            if moderate_sensor:
+                score = max(score, 0.65)
+            if critical_sensor or nb_live_crit:
+                score = max(score, 0.85)
+    charge_est = optional_float(data, "charge_t", 0, 50)
+    if charge_est is None:
+        charge_est = 20.0
     est = estimate_trip(
         origine=data.get("origine", "Tanger"),
         destination=data.get("destination", "Casablanca"),
-        charge_t=optional_float(data, "charge_t", 0, 50) or 20.0,
+        charge_t=charge_est,
         type_cargaison=data.get("type_cargaison", "generale"),
         client_strategique=bool(data.get("client_strategique")),
         vehicle_score=score,
+        nb_alertes_critiques=nb_live_crit,
     )
     return ok(est)
 
@@ -335,7 +383,15 @@ def sim_start():
     truck_id = str(data.get("truck_id") or data.get("vehicule_id") or "V0001").strip().upper()
     origine = data.get("origine", "Tanger")
     destination = data.get("destination", "Casablanca")
-    load_t = optional_float(data, "load_tonnes", 0, 45) or 18.0
+    load_t = optional_float(data, "load_tonnes", 0, 45)
+    if load_t is None:
+        load_t = optional_float(data, "charge_t", 0, 45)
+    if load_t is None:
+        load_t = 18.0
+    type_cargaison = str(data.get("type_cargaison") or "generale")
+    if type_cargaison not in {"generale", "refrigeree"}:
+        type_cargaison = "generale"
+    client_strategique = 1 if data.get("client_strategique") else 0
     mission_id = data.get("mission_id")
 
     # Auto-create a linked Mission ('en_cours') when launched from the Map/Simulator
@@ -356,17 +412,23 @@ def sim_start():
                    VALUES (?, ?, 'SIM_SUPERSEDED', 'Mission simulée remplacée par un nouveau départ pour le même véhicule.', 'simulated')""",
                 (old["id"], cid),
             )
-        est = estimate_trip(origine=origine, destination=destination, charge_t=load_t)
+        est = estimate_trip(
+            origine=origine,
+            destination=destination,
+            charge_t=load_t,
+            type_cargaison=type_cargaison,
+            client_strategique=bool(client_strategique),
+        )
         ref = f"MSN-{cid.upper()[:3]}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')[:17]}"
         mission_id = execute_write(
             """INSERT INTO missions (company_id, reference, vehicule_id, origine, destination,
-                   distance_estimee_km, duree_estimee_h, date_depart, statut, type_cargaison, charge_t,
+                   distance_estimee_km, duree_estimee_h, date_depart, statut, type_cargaison, charge_t, client_strategique,
                    cout_estime_mad, revenu_estime_mad, notes, is_simulated)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en_cours', 'generale', ?, ?, ?, 'Lancée depuis Carte Maroc & Simulateur', 1)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, 'Lancée depuis Carte Maroc & Simulateur', 1)""",
             (
                 cid, ref, truck_id, est["origine"], est["destination"],
                 est["distance_km"], est["duree_estimee_h"], datetime.now(timezone.utc).isoformat()[:16],
-                load_t, est["cout_total_estime_mad"], est["revenu_estime_mad"],
+                type_cargaison, load_t, client_strategique, est["cout_total_estime_mad"], est["revenu_estime_mad"],
             ),
         )
         execute_write("UPDATE vehicles SET statut_operationnel='en_mission' WHERE vehicule_id=? AND company_id=?", (truck_id, cid))
@@ -403,10 +465,11 @@ def sim_start():
             execute_write(
                 """INSERT INTO notifications (alerte_id, company_id, vehicule_id, categorie, famille, niveau,
                        titre, message, origine, raison_decision, is_read, is_resolved, is_simulated)
-                   VALUES (?, ?, ?, 'incident', ?, 'CRITIQUE', ?, ?, 'simulateur', ?, 0, 0, 1)""",
+                   VALUES (?, ?, ?, ?, ?, 'CRITIQUE', ?, ?, 'simulateur', ?, 0, 0, 1)""",
                 (
                     aid, cid,
                     snap["truck_id"] if query_one("SELECT vehicule_id FROM vehicles WHERE vehicule_id=?", (snap["truck_id"],)) else None,
+                    _notification_category_for_family(al["famille"]),
                     al["famille"], f"[SIMULÉ] {al['message']}", al["message"], f"scenario={snap['scenario_id']}",
                 ),
             )
@@ -506,8 +569,8 @@ def sim_inject():
             execute_write(
                 """INSERT INTO notifications (alerte_id, company_id, vehicule_id, categorie, famille, niveau,
                        titre, message, origine, raison_decision, is_read, is_resolved, is_simulated)
-                   VALUES (?, ?, ?, 'incident', ?, 'CRITIQUE', ?, ?, 'simulateur', ?, 0, 0, 1)""",
-                (aid, cid, vid_fk, al["famille"], f"[SIMULÉ] {al['message']}", al["message"], f"rule={al.get('rule_id')} scenario={scenario_id}"),
+                   VALUES (?, ?, ?, ?, ?, 'CRITIQUE', ?, ?, 'simulateur', ?, 0, 0, 1)""",
+                (aid, cid, vid_fk, _notification_category_for_family(al["famille"]), al["famille"], f"[SIMULÉ] {al['message']}", al["message"], f"rule={al.get('rule_id')} scenario={scenario_id}"),
             )
     return ok(snap)
 

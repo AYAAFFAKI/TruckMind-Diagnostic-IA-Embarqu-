@@ -13,7 +13,7 @@
 </head>
 <body>
   <!-- Login Screen (strict company + role session) -->
-  <div class="tm-login-screen" id="tm-login-screen">
+  <div class="tm-login-screen" id="tm-login-screen" style="display:none">
     <div class="tm-login-card">
       <div class="tm-brand" style="justify-content:center;margin-bottom:18px">
         <img src="{{ url_for('static', filename='icon.png') }}" alt="TruckMind" style="width:42px;height:42px">
@@ -47,14 +47,31 @@
       <div>TruckMind<small>V6 · TRANSPORT OS</small></div>
     </div>
     <div class="tm-spacer"></div>
+    <div class="tm-hdr-control" title="Choisir votre rôle métier">
+      <span class="lbl">Je suis</span>
+      <select class="tm-select" id="hdr-role-select" onchange="TM.changeRole(this.value)">
+        <option value="maintenance">Maintenance</option>
+        <option value="logistique">Logistique</option>
+        <option value="finance">Finance</option>
+        <option value="manager">Manager</option>
+      </select>
+    </div>
+    <div class="tm-hdr-control" title="Choisir l'entreprise active">
+      <span class="lbl">Entreprise</span>
+      <select class="tm-select" id="hdr-company-select" onchange="TM.changeCompany(this.value)">
+        <option value="atlas">Transport Atlas</option>
+        <option value="logimaroc">LogiMaroc</option>
+        <option value="transnord">TransNord</option>
+      </select>
+    </div>
     <div class="tm-session-badge" id="tm-session-badge" style="display:none">
       <span id="hdr-company-name">—</span> · <b id="hdr-role-name">—</b>
     </div>
     <button class="tm-icon-btn tm-notif-btn" onclick="TM.navigate('notifications')" title="Notifications">
       <span data-icon="notifications"></span> <span class="tm-badge-count" id="hdr-notif-badge" style="display:none">0</span>
     </button>
-    <button class="tm-icon-btn" onclick="TM.startTour()" title="Guide interactif"><span data-icon="help"></span></button>
-    <button class="tm-btn secondary sm" id="btn-logout" onclick="TM.logout()" style="display:none">Déconnexion</button>
+    <button class="tm-icon-btn" onclick="TM.openOnboarding(true)" title="Aide / Onboarding"><span data-icon="help"></span></button>
+    <button class="tm-btn secondary sm" id="btn-logout" onclick="TM.handleAuthButton()" style="display:none">Connexion</button>
   </header>
 
   <div class="tm-shell">
@@ -96,6 +113,25 @@
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button class="tm-btn secondary sm" onclick="TM.endTour()">Fermer</button>
       <button class="tm-btn sm" onclick="TM.nextTourStep()">Étape suivante →</button>
+    </div>
+  </div>
+
+
+  <!-- First-launch Onboarding (5 steps, no authentication required) -->
+  <div class="tm-modal-backdrop" id="tm-onboarding">
+    <div class="tm-modal tm-onboarding-modal">
+      <div class="tm-modal-head">
+        <h3 id="onboarding-title">Bienvenue dans TruckMind</h3>
+        <button class="tm-icon-btn" onclick="TM.skipOnboarding()" title="Fermer"><span data-icon="close"></span></button>
+      </div>
+      <div id="onboarding-body"></div>
+      <div class="tm-onboarding-foot">
+        <div id="onboarding-progress"></div>
+        <div style="display:flex;gap:8px">
+          <button class="tm-btn secondary sm" id="onboarding-prev" onclick="TM.prevOnboardingStep()">← Précédent</button>
+          <button class="tm-btn sm" id="onboarding-next" onclick="TM.nextOnboardingStep()">Suivant →</button>
+        </div>
+      </div>
     </div>
   </div>
 
