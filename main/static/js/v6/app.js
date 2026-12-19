@@ -109,6 +109,7 @@ const TM = {
   },
   destroyCharts() { this.charts.forEach(c => c.destroy()); this.charts = []; },
   stopMapPolling() { if (this.simTimer) { clearInterval(this.simTimer); this.simTimer = null; } },
+  activeSimSnaps(rows) { return (rows || []).filter(t => t.journey_status === 'running'); },
 
   /* ── Local role/company profile + optional authentication ─────── */
   companyLabel(id) {
@@ -600,7 +601,7 @@ const TM = {
     const res = await API.get(`/api/vehicles${qs}`);
     let liveSnaps = [];
     try {
-      liveSnaps = (await API.get('/api/simulator/fleet?limit=100')).data || [];
+      liveSnaps = this.activeSimSnaps((await API.get('/api/simulator/fleet?limit=100')).data || []);
     } catch (_) {}
     const liveById = Object.fromEntries(liveSnaps.map(snap => [snap.truck_id, snap]));
     res.data.forEach(v => { v.live = liveById[v.vehicule_id] || null; });
@@ -704,7 +705,7 @@ const TM = {
     const res = await API.get(`/api/vehicles/${vid}`);
     let live = null;
     try {
-      const snaps = (await API.get('/api/simulator/fleet')).data || [];
+      const snaps = this.activeSimSnaps((await API.get('/api/simulator/fleet')).data || []);
       live = snaps.find(s => s.truck_id === vid) || null;
     } catch (_) {}
     let reports = [];
@@ -899,7 +900,7 @@ const TM = {
       API.get('/api/vehicles?per_page=100&statut=en_mission'),
     ]);
     this._mapScenarios = scRes.data || [];
-    const fleet = fleetRes.data || [];
+    const fleet = this.activeSimSnaps(fleetRes.data);
     const vehs = vehRes.data || [];
     const mapVehById = new Map();
     (activeRes.data || []).concat(riskRes.data || []).forEach(v => mapVehById.set(v.vehicule_id, v));
@@ -935,7 +936,8 @@ const TM = {
         if (document.hidden || this.currentView !== 'map') return;
         try {
           const r = await API.get('/api/simulator/fleet');
-          const list = r.data || [];
+          const allSnaps = r.data || [];
+          const list = this.activeSimSnaps(allSnaps);
           const liveKey = list.map(t => t.truck_id).sort().join('|');
           if (liveKey !== this._liveIdsKey) {
             this._liveIdsKey = liveKey;
@@ -943,7 +945,7 @@ const TM = {
           }
           this._syncMapMarkers(list);
           this._updateFleetLegend(list);
-          list.forEach(d => {
+          allSnaps.forEach(d => {
             if (d.auto_report) {
               this.toast(`Trajet ${d.truck_id} terminé ! Rapport PDF prêt.`);
               this.refreshNotifBadge();
@@ -991,7 +993,7 @@ const TM = {
       .sort((a, b) => (Number(isMission(b)) - Number(isMission(a))) || (Number(b.score_max || 0) - Number(a.score_max || 0)))
       .slice(0, caps[mode] || 25);
     const countEl = document.getElementById('map-filter-count');
-    if (countEl) countEl.textContent = `${filtered.length} camion${filtered.length > 1 ? 's' : ''} statique${filtered.length > 1 ? 's' : ''}`;
+    if (countEl) countEl.textContent = `${filtered.length} camion${filtered.length > 1 ? 's' : ''} affiché${filtered.length > 1 ? 's' : ''}`;
     filtered.forEach((v, index) => {
       if (liveIds.has(v.vehicule_id)) return;
       const [lat, lon, city] = this._staticTruckPosition(v, index);

@@ -579,7 +579,7 @@ def sim_inject():
 def sim_reset():
     cid = get_company_id()
     active = query_all(
-        """SELECT id FROM missions
+        """SELECT id, vehicule_id FROM missions
            WHERE company_id = ? AND is_simulated = 1 AND statut IN ('en_cours', 'en_retard')""",
         (cid,),
     )
@@ -587,6 +587,11 @@ def sim_reset():
         execute_write(
             "UPDATE missions SET statut='annulee', updated_at=datetime('now') WHERE id=? AND company_id=?",
             (row["id"], cid),
+        )
+        execute_write(
+            """UPDATE vehicles SET statut_operationnel='disponible'
+               WHERE vehicule_id=? AND company_id=? AND statut_operationnel='en_mission'""",
+            (row["vehicule_id"], cid),
         )
         execute_write(
             """INSERT INTO trip_events (mission_id, company_id, event_type, description, source)

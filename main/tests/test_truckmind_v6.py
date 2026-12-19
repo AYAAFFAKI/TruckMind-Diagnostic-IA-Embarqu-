@@ -389,6 +389,21 @@ class TruckMindV6Tests(unittest.TestCase):
         self.assertEqual(data2["intent"], "missions")
         self.assertIn("MISSIONS ACTIVES atlas", data2["sql_context"])
 
+        # Resetting the simulated fleet must close the mission AND release the truck.
+        reset = self.client.post("/api/simulator/reset?company=atlas")
+        self.assertEqual(reset.status_code, 200)
+        conn = sqlite3.connect(str(self.tmp_db))
+        conn.row_factory = sqlite3.Row
+        end_state = conn.execute(
+            """SELECT m.statut AS mission_statut, v.statut_operationnel
+               FROM missions m JOIN vehicles v ON v.vehicule_id = m.vehicule_id
+               WHERE m.id = ?""",
+            (mid,),
+        ).fetchone()
+        conn.close()
+        self.assertEqual(end_state["mission_statut"], "annulee")
+        self.assertEqual(end_state["statut_operationnel"], "disponible")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
