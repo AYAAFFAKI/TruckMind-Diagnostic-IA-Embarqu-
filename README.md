@@ -1,325 +1,397 @@
-# TruckMind — Intelligence Embarquée Camion Volvo FH/FM
+# TruckMind v6 — Plateforme IA de Maintenance Prédictive et Gestion de Flotte
 
 <div align="center">
 
-![TruckMind Logo](https://img.shields.io/badge/TruckMind-Diagnostic%20IA-blue)
-![Python](https://img.shields.io/badge/Python-3.8+-green)
-![Flask](https://img.shields.io/badge/Flask-2.0+-red)
+![TruckMind](https://img.shields.io/badge/TruckMind-v6-blue)
+![Python](https://img.shields.io/badge/Python-3.11-green)
+![Flask](https://img.shields.io/badge/Flask-3.x-red)
+![SQLite](https://img.shields.io/badge/SQLite-WAL-lightgrey)
 ![License](https://img.shields.io/badge/License-Academic-orange)
 
-**Système de Diagnostic Embarqué par Intelligence Artificielle pour Camions Volvo FH/FM**
+**Diagnostic embarqué, maintenance prédictive, simulation de trajets et pilotage multi-entreprises pour camions Volvo FH/FM**
 
 </div>
 
 ---
 
-## ⚠️ Statut du Projet 
+## Statut du projet
 
-**Ce projet a été développé dans le cadre d'un projet académique (stage). Toute modification ou mise à jour effectuée après le 18/07/2026 ne fait pas partie du projet académique initial, mais résulte de la décision de l'auteure de poursuivre le développement du projet en dehors de ce cadre.**
+**Projet académique initial** développé dans le cadre d'un stage. Toute évolution postérieure au **18/07/2026** est une continuation indépendante décidée par l'auteure, en dehors du cadre académique initial.
 
----
-
-##  Description
-
-TruckMind est un système de diagnostic embarqué (Diagnostic IA Embarqué) spécialement conçu pour les camions Volvo FH/FM. Le système s'appuie sur la technologie **RAG (Retrieval-Augmented Generation)** pour fusionner des données structurées (SQL) issues des capteurs et des journaux de maintenance, avec des données non structurées (ChromaDB) provenant des manuels techniques, afin de fournir des analyses précises via un puissant moteur d'intelligence artificielle.
-
-###  Objectifs Principaux
-
-- **Diagnostic Proactif :** Anticiper les pannes avant qu'elles ne surviennent grâce à l'analyse prédictive
-- **Maintenance Intelligente :** Optimiser les interventions de maintenance en fonction de l'état réel des véhicules
-- **Sécurité Renforcée :** Alerte en temps réel en cas de dépassement de seuils critiques
-- **Réduction des Coûts :** Minimiser les temps d'arrêt et les coûts de maintenance
+La version actuelle est **TruckMind v6** : refonte modulaire de l'application web, avec séparation multi-entreprises, vues par rôle métier, carte du Maroc interactive, simulateur multi-camions persistant en SQLite et centre de notifications décisionnelles.
 
 ---
 
-##  Auteur
+## Auteure
 
-**Auteure :** AYA AFFAKI  
-**Établissement :** École Supérieure de Technologie de Tétouan (ESTT)  
-**Entreprise d'accueil (Stage) :** Smart Automation Technologies  
-**Filière :** Intelligence Artificielle (DUT 2025-2026)
+**Aya Affaki**
 
----
-
-##  Fonctionnalités Principales
-
-###  Agent Intelligent (LangGraph Agent)
-- **Routeur Intelligent :** Classifie automatiquement les requêtes (statistiques, codes d'erreur, questions générales)
-- **Recherche Multi-Sources :** Redirige vers des recherches SQL ou vectorielles dans les documents PDF
-- **Pipeline RAG Avancé :** Fusionne les données structurées et non structurées pour des réponses précises
-
-###  Tableau de Bord de la Flotte (Dashboard)
-- **Suivi en Temps Réel :** Interface interactive pour suivre l'état des camions
-- **Indicateurs Clés :** État des freins, qualité de l'huile, température moteur
-- **Score Prédictif :** Prévision des risques basée sur l'historique de maintenance
-- **Visualisation des Alertes :** Affichage des alertes actives (ROUGE/JAUNE/VERT)
-
-###  Recherche de Codes d'Erreur (DTC Search)
-- **Base de Données Complète :** Plus de 3 000 codes OBD-II
-- **Diagnostic Précis :** Identification des symptômes, systèmes, pièces et gravité
-- **Recommandations :** Actions techniques suggérées pour chaque code
-
-###  Système d'Alertes Dynamique
-- **Alertes en Temps Réel :** Basées sur le dépassement de seuils critiques
-- **Seuils Configurables :** Température moteur, pression pneus, qualité huile, batterie, etc.
-- **Niveaux de Gravité :** ROUGE (critique), JAUNE (attention), VERT (normal)
-- **Actions Recommandées :** Instructions spécifiques pour chaque type d'alerte
-
-###  Historique des Conversations
-- **Persistance des Données :** Sauvegarde de l'historique des conversations
-- **Contexte Maintenu :** Amélioration des réponses grâce à l'historique
-- **Analyse des Tendances :** Suivi de l'évolution des problèmes
-
-###  Simulateur de Camion
-- **Simulation de Scénarios :** Test du système avec des données simulées
-- **Génération de Données :** Création de trajets avec différents paramètres
-- **Validation des Alertes :** Vérification du système d'alertes en conditions contrôlées
+- École Supérieure de Technologie de Tétouan (ESTT)
+- Filière Intelligence Artificielle — DUT 2025-2026
+- Entreprise d'accueil du stage : **Smart Automation Technologies**
 
 ---
 
-##  Technologies Utilisées
+## Vue d'ensemble
 
-### Backend
-- **Python 3.8+** : Langage principal
-- **Flask 2.0+** : Framework web pour l'API REST
-- **SQLite** : Base de données relationnelle pour la maintenance et les alertes
-- **ChromaDB** : Base de données vectorielle pour la recherche sémantique
+TruckMind combine :
 
-### Intelligence Artificielle
-- **LangGraph** : Framework pour les agents IA
-- **LangChain** : Framework pour les applications LLM
-- **Groq API (Qwen3-32b)** : Modèle de langage pour les réponses
-- **Sentence Transformers** : Modèles d'embeddings multilingues
-- **HuggingFace** : Hub pour les modèles pré-entraînés
+- une base SQLite structurée (véhicules, maintenances, seuils, missions, notifications, coûts) ;
+- une recherche documentaire vectorielle ChromaDB ;
+- un agent IA LangGraph interconnecté à Groq ;
+- un simulateur de trajets et de capteurs ;
+- une interface web monopage (SPA) sans framework frontend lourd.
 
-### Frontend
-- **HTML5** : Structure des pages
-- **CSS3** : Style et mise en page
-- **JavaScript (Vanilla)** : Logique interactive et appels API
-
-### Sécurité
-- **Flask-CORS** : Gestion des requêtes cross-origin
-- **Flask-Limiter** : Limitation du taux de requêtes
-- **python-dotenv** : Gestion sécurisée des variables d'environnement
+L'objectif est d'aider les équipes **maintenance**, **logistique**, **finance** et **management** à anticiper les pannes, comprendre les alertes, estimer les tournées et suivre les coûts opérationnels.
 
 ---
 
-##  Structure du Projet
+## Fonctionnalités principales v6
+
+### 1. Accès démo sans login obligatoire
+
+- L'application s'ouvre directement en mode démonstration.
+- Onboarding en **5 étapes** au premier lancement.
+- Sélecteur de rôle : **Maintenance**, **Logistique**, **Finance**, **Manager**.
+- Sélecteur d'entreprise : **Transport Atlas**, **LogiMaroc**, **TransNord**.
+- Une connexion serveur reste disponible en option pour tester l'isolation stricte par session.
+
+### 2. Dashboards adaptés au rôle
+
+- **Maintenance** : alertes critiques, santé capteurs, score prédictif, qualité des textes.
+- **Logistique** : missions actives, retards, ETA, attente moyenne, livraisons à l'heure (proxy documenté).
+- **Finance** : coûts en MAD, nominal vs réel, amendes, pénalités, réparations, rentabilité.
+- **Manager** : synthèse multi-catégories avec KPIs transverses.
+
+### 3. Flotte sous forme de cartes camions cliquables
+
+Chaque carte affiche notamment :
+
+- identifiant, immatriculation, modèle et kilométrage ;
+- statut opérationnel ;
+- score prédictif de santé ;
+- route, vitesse et ETA si le camion est réellement en mouvement ;
+- badge d'alertes actives.
+
+Le clic ouvre une fiche détaillée avec trois onglets :
+
+1. **Télémétrie** — 9 capteurs avec seuils visuels ;
+2. **Alertes** — historique et filtres par niveau ;
+3. **Destination / tournée** — estimation de distance, durée, carburant, risques et coût, puis démarrage simulé de la tournée.
+
+### 4. Carte du Maroc interactive et volontairement épurée
+
+- Leaflet + OpenStreetMap, sans clé API.
+- Camions live animés uniquement lorsqu'ils sont réellement `running`.
+- Camions statiques colorés par santé : vert, orange, rouge.
+- Vue par défaut limitée aux **camions actifs + critiques** afin d'éviter la surcharge visuelle.
+- Filtre carte : actifs seulement, critiques seulement, actifs + à risque ou échantillon élargi.
+- Popup live avec injection de scénario (Manager), rapport PDF et ouverture de la fiche camion.
+
+### 5. Simulateur multi-camions persisté en SQLite
+
+- 60 scénarios de simulation.
+- Chaque trajet lancé crée une mission `en_cours` persistée.
+- La télémétrie live est synchronisée dans `missions` et `trip_events` : progression, position, vitesse, ETA et capteurs.
+- Le type de cargaison, la charge et le caractère stratégique du client sont conservés.
+- Le Chat IA peut ensuite interroger ces trajets via le contexte SQL.
+- La réinitialisation du simulateur ferme les missions simulées et libère correctement les véhicules.
+
+### 6. Notifications décisionnelles
+
+- Groupement par `alerte_id` plutôt qu'une ligne isolée par événement.
+- Filtres par niveau, famille, période et notifications non vues.
+- Modal de détail avec mémoire de l'alerte, chaîne d'événements, justification et extrait du dernier message.
+- Marquage lu / traité persistant côté serveur.
+- Filtrage métier selon le rôle actif.
+
+### 7. Assistant IA RAG
+
+Pipeline LangGraph :
+
+`router → SQL scoped company → ChromaDB → analyse → Groq`
+
+- 3 071 codes DTC et données de maintenance accessibles par SQL.
+- Recherche vectorielle lazy-loaded dans les extraits documentaires.
+- Historique des conversations persisté.
+- Sans `GROQ_API_KEY`, l'application affiche une erreur explicite et le contexte vérifié : **aucune réponse IA fictive**.
+
+### 8. Finance, logistique et qualité
+
+- Indicateurs financiers en MAD distinguant `real`, `estimated`, `simulated` et `unavailable`.
+- Coûts par famille : moteur, freins, pneus, batterie, surcharge, retard, chaîne du froid, carburant.
+- Métriques logistiques de référence issues des runs v5.1.1, avec proxy clairement documenté lorsque la mesure exacte est indisponible.
+- Qualité texte sur 5 dimensions, replis gabarit et adéquation au contexte.
+
+### 9. Rapports PDF
+
+- Rapports de trajet et rapports flotte générés avec ReportLab.
+- Téléchargement sécurisé avec protection anti path-traversal.
+- Génération automatique d'un rapport PDF à la fin d'un trajet simulé.
+
+---
+
+## Données et volumes actuels
+
+Base active : `main/knowledge/truckmind_v6.db`
+
+| Donnée | Volume |
+|---|---:|
+| Véhicules | 1 000 |
+| Transport Atlas | 333 véhicules |
+| LogiMaroc | 334 véhicules |
+| TransNord | 333 véhicules |
+| Enregistrements maintenance | 3 618 |
+| Codes DTC / connaissances | 3 071 |
+| Seuils techniques | 22 |
+| Chauffeurs | 150 |
+| Employés | 25 |
+| Itinéraires Maroc | 20 |
+| Scénarios simulateur | 60 |
+
+Les positions de la carte et les données du simulateur sont explicitement marquées comme **simulées**. Les coûts issus des paramètres métier ou des runs de référence sont marqués **estimated**.
+
+---
+
+## Structure du projet
 
 ```text
-truck_rag_sys/
-│
-├── main/                           # Dossier principal de l'application
-│   ├── app.py                      # Serveur principal (Flask + LangGraph + APIs)
-│   ├── static/                     # Fichiers statiques
-│   │   ├── style.css              # Styles CSS
-│   │   ├── main.js                # Logique JavaScript
-│   │   └── ...                    # Autres assets
-│   ├── templates/                  # Templates HTML
-│   │   ├── index.html             # Page principale
-│   │   ├── notifications.html     # Page des notifications
-│   │   └── simulator.html         # Page du simulateur
-│   ├── knowledge/                  # Bases de données SQLite
-│   │   ├── truck_diagnostic.db   # Base de données principale
-│   │   └── setup_db.py           # Script d'initialisation
-│   ├── data/                       # Base de données vectorielle ChromaDB
-│   ├── services/                   # Services métier
-│   │   ├── history_service.py     # Gestion de l'historique
-│   │   ├── notification_service.py # Service de notifications
-│   │   └── simulator_service.py   # Service de simulation
-│   └── logs/                       # Logs de l'application
-│
-├── test/                           # Fichiers de test et données expérimentales
-│   ├── knowledge/                  # Tests de la base de connaissances
-│   ├── simulateur/                 # Tests du simulateur
-│   ├── evolution/                  # Données d'évolution
-│   └── truck_diagnostic_evaluation.ipynb  # Notebook d'évaluation
-│
-├── uploads/                        # Manuels et documents techniques (PDF)
-│   └── rapport_Manuel.pdf         # Manuel technique Volvo
-│
-├── uploads_sans_clean/             # Données brutes (non nettoyées)
-│
-├── .env                            # Variables d'environnement (NE PAS COMMITTER)
-├── .gitignore                      # Fichiers ignorés par Git
-├── requirements.txt                # Liste des dépendances requises
-├── README.md                       # Ce fichier de documentation
+.
+├── main/
+│   ├── app/
+│   │   ├── __init__.py             # App factory Flask
+│   │   ├── config.py               # Configuration centralisée
+│   │   ├── db.py                   # SQLite WAL + helpers paramétrés
+│   │   ├── errors.py               # Erreurs API structurées
+│   │   ├── routes/
+│   │   │   ├── ai_api.py           # Chat, statut IA, historique
+│   │   │   ├── auth_api.py         # Sessions serveur optionnelles
+│   │   │   ├── core_api.py         # Dashboard, logistique, qualité, rapports
+│   │   │   ├── fleet_api.py        # Véhicules, chauffeurs, employés
+│   │   │   ├── ops_api.py          # Missions, maintenance, notifications, simulateur
+│   │   │   └── pages.py            # SPA + health
+│   │   ├── schemas/
+│   │   │   └── validators.py       # Validation entrées, company, transitions
+│   │   └── services/
+│   │       ├── ai_service.py       # LangGraph + SQL + ChromaDB + Groq
+│   │       ├── business_config.py  # Constantes métier
+│   │       ├── finance_service.py  # Finance MAD + référence v5
+│   │       ├── impact_service.py   # Estimation tournées/risques
+│   │       ├── logistics_service.py  # KPIs logistiques réels/référence
+│   │       ├── mission_live_service.py # Persistance télémétrie missions
+│   │       ├── quality_service.py  # Qualité 5D
+│   │       ├── report_service.py   # PDF/HTML sécurisés
+│   │       └── simulator_service.py # Simulateur multi-camions
+│   ├── knowledge/
+│   │   ├── build_db_v6.py          # Construction/reconstruction DB v6
+│   │   ├── migrations/             # Migrations SQL
+│   │   ├── truckmind_v6.db         # Base active v6
+│   │   └── truck_diagnostic.db     # Base legacy / source de migration
+│   ├── data/
+│   │   ├── reference/              # resultats.json + rapports de référence
+│   │   └── generated_reports/      # PDF générés localement
+│   ├── static/
+│   │   ├── css/tokens.css          # Palette sombre v6
+│   │   ├── css/v6.css              # Layout et composants
+│   │   └── js/v6/                  # SPA vanilla JS (api/app/icons)
+│   ├── templates/v6.html           # Shell HTML de la SPA
+│   ├── tests/test_truckmind_v6.py  # 12 tests automatisés v6
+│   └── wsgi.py                     # Point d'entrée serveur
+├── experiments/                    # Référence expérimentale figée — ne pas modifier
+├── uploads/                        # Documents techniques source
+├── API_DOCUMENTATION.md
+├── USER_GUIDE.md
+├── TESTING.md
+├── DATABASE_SCHEMA_V6.md
+├── CREDENTIALS_DEMO.md
+├── requirements.txt
+├── environment.yml
+└── README.md
 ```
 
 ---
 
-##  Installation et Exécution
+## Installation et lancement
 
 ### Prérequis
 
-- Python 3.8 ou supérieur
-- pip (gestionnaire de paquets Python)
-- Accès internet (pour l'API Groq et le téléchargement des modèles)
+- Python **3.11** recommandé
+- pip ou conda
+- Une clé Groq uniquement si vous voulez activer les réponses LLM réelles
 
-### 1. Cloner le Repository
+### Option A — environnement conda
 
 ```bash
-git clone <repository-url>
-cd truck_rag_sys
+conda env create -f environment.yml
+conda activate truckmind-v6
 ```
 
-### 2. Installer les Dépendances
+Sur la machine de développement actuelle, l'environnement historique se nomme `venvAI1` :
 
 ```bash
+conda run -n venvAI1 python main/wsgi.py
+```
+
+### Option B — environnement virtuel Python
+
+```bash
+python -m venv .venv
+# Windows PowerShell : .venv\Scripts\Activate.ps1
+# Linux/macOS      : source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Configurer les Variables d'Environnement
+### Configuration `.env`
 
-
-Éditez le fichier `.env` et ajoutez vos configurations :
+Copier le modèle puis compléter localement :
 
 ```bash
-# Clé API Groq (obligatoire)
-GROQ_API_KEY=votre_cle_api_ici
+cp .env.example .env
+```
 
-# Modèle LLM
+Sous Windows, copier manuellement le fichier si `cp` n'est pas disponible.
+
+Variables importantes :
+
+```bash
+GROQ_API_KEY=
 LLM_MODEL=qwen/qwen3-32b
-
-# Chemins des fichiers
-CHROMA_DIR=./main/data
-PDF_FILES=./uploads/rapport_Manuel.pdf
-
-# Configuration Flask
-PORT=5000
-FLASK_DEBUG=0
-
-# Chemins des fichiers d'historique (données sensibles)
-CONVERSATIONS_HISTORY_PATH=./main/conversations_history.json
-TRUCK_HISTORY_PATH=./main/services/truck_history.json
-NOTIFICATIONS_RAM_PATH=./main/services/notifications_ram.json
+TRUCKMIND_PORT=5000
+CORS_ORIGINS=http://127.0.0.1:5000,http://localhost:5000
 ```
 
-** IMPORTANT :** Obtenez votre clé API Groq gratuitement sur : https://console.groq.com/keys
+`GROQ_API_KEY` peut rester vide : l'interface fonctionne, mais le Chat IA indique explicitement que le service LLM n'est pas configuré.
 
-### 4. Initialiser la Base de Données
+### Base de données
+
+La base `main/knowledge/truckmind_v6.db` est déjà présente dans le projet. Pour la reconstruire proprement :
 
 ```bash
-python main/knowledge/setup_db.py
+python main/knowledge/build_db_v6.py
 ```
 
-### 5. Lancer le Serveur
+### Lancer TruckMind
 
 ```bash
-python main/app.py
+python main/wsgi.py
 ```
 
-Ou via Flask :
+Puis ouvrir :
+
+```text
+http://127.0.0.1:5000
+```
+
+---
+
+## Utilisation rapide
+
+1. Laisser l'onboarding s'ouvrir au premier lancement.
+2. Choisir le rôle et l'entreprise.
+3. Explorer le Dashboard adapté au rôle.
+4. Ouvrir **Flotte**, cliquer une carte camion, puis estimer une tournée.
+5. Ouvrir **Carte Maroc**, lancer un camion et observer son avancement.
+6. Vérifier dans **Notifications** les alertes critiques générées.
+7. Interroger le Chat IA, par exemple :
+   - « Où est le véhicule V0003 et quel est son ETA ? »
+   - « Que signifie le code P0118 ? »
+   - « Quelles missions sont en cours actuellement ? »
+   - « Quels camions ont un risque critique de freinage ? »
+
+Les identifiants de démonstration pour les sessions serveur optionnelles sont documentés dans `CREDENTIALS_DEMO.md`.
+
+---
+
+## Tests automatisés
+
+Commande principale :
 
 ```bash
-flask run
+python -m unittest main.tests.test_truckmind_v6 -v
 ```
 
-### 6. Accéder à l'Interface
-
-Ouvrez votre navigateur web à l'adresse : `http://127.0.0.1:5000`
-
----
-
-## Utilisation
-
-### Interface Principale
-
-1. **Chat IA :** Posez des questions sur l'état des camions, les codes d'erreur, ou demandez des conseils de maintenance
-2. **Dashboard :** Visualisez l'état de la flotte, les alertes actives et les statistiques
-3. **Notifications :** Consultez l'historique des notifications et des alertes
-4. **Simulateur :** Testez le système avec des données simulées
-
-### Exemples de Requêtes
-
-- "Quel est l'état du camion V0001 ?"
-- "Que signifie le code d'erreur P0301 ?"
-- "Combien de camions ont des freins défectueux ?"
-- "Quelle est la température moyenne du moteur ?"
-- "Liste des alertes critiques actives"
-
-### API Endpoints
-
-- `GET /` : Interface principale
-- `POST /api/chat` : Chat avec l'IA
-- `GET /api/status` : Statut du système
-- `GET /api/fleet/stats` : Statistiques de la flotte
-- `GET /api/fleet/alerts` : Alertes actives
-- `GET /api/vehicle/<id>` : Données d'un véhicule spécifique
-- `GET /api/dtc/<code>` : Diagnostic d'un code DTC
-- `GET /api/knowledge/search` : Recherche dans la base de connaissances
-
----
-
-##  Sécurité et Confidentialité
-
-### Variables d'Environnement
-
-Toutes les informations sensibles sont stockées dans le fichier `.env` qui est **ignoré par Git** (voir `.gitignore`).
-
-### Fichiers Protégés
-
-Les fichiers suivants contiennent des données sensibles et ne sont pas versionnés :
-- `main/conversations_history.json` : Historique des conversations
-- `main/services/truck_history.json` : Historique des camions
-- `main/services/notifications_ram.json` : Notifications temporaires
-
-### Mesures de Sécurité
-
-- **Rate Limiting :** Protection contre les abus d'API
-- **CORS :** Restriction des origines autorisées
-- **Security Headers :** En-têtes de sécurité HTTP
-- **Validation des Entrées :** Vérification des données utilisateur
-
----
-
-##  Tests et Évaluation
-
-### Exécuter les Tests
+ou avec l'environnement conda local :
 
 ```bash
-python test/knowledge/truck_diagnostic.py
+conda run -n venvAI1 python -m unittest main.tests.test_truckmind_v6 -v
 ```
 
-### Notebook d'Évaluation
+Périmètre validé :
 
-Le notebook `test/truck_diagnostic_evaluation.ipynb` contient des évaluations détaillées du système.
+- intégrité SQLite et clés étrangères ;
+- isolation multi-company ;
+- CRUD véhicules ;
+- workflow missions ;
+- démarrage simulateur et persistance SQLite ;
+- visibilité du trajet simulé dans le contexte SQL du Chat IA ;
+- notifications par rôle ;
+- finance, logistique, qualité et DTC ;
+- génération PDF et blocage path-traversal ;
+- comportement honnête sans clé Groq.
 
----
+Dernier résultat validé : **12/12 tests OK**.
 
-##  Contribution
-
-Ce projet est un projet académique. Pour toute question ou suggestion, veuillez contacter l'auteure.
-
----
-
-##  Licence
-
-Ce projet est développé dans un cadre académique. Veuillez contacter l'auteure pour toute utilisation commerciale.
-
----
-
-##  Remerciements
-
-- **Smart Automation Technologies** : Entreprise d'accueil pour le stage
-- **École Supérieure de Technologie de Tétouan (ESTT)** : Établissement de formation
-- **Groq** : Pour l'API LLM performante
-- **Volvo** : Pour la documentation technique
+Voir `TESTING.md` pour le détail complet, y compris les tests hérités v5.x.
 
 ---
 
-##  Contact
+## Documentation complémentaire
 
-**Aya Affaki**  
-Étudiante en Intelligence Artificielle (DUT 2025-2026)  
-École Supérieure de Technologie de Tétouan
+| Fichier | Contenu |
+|---|---|
+| `USER_GUIDE.md` | Guide utilisateur de la SPA v6 |
+| `API_DOCUMENTATION.md` | Endpoints REST et conventions de réponse |
+| `DATABASE_SCHEMA_V6.md` | Schéma SQLite v6 |
+| `TESTING.md` | Tests automatisés et vérifications manuelles |
+| `ARCHITECTURE_V6.md` | Vision architecturale de la refonte |
+| `CREDENTIALS_DEMO.md` | Comptes de démonstration optionnels |
+
+---
+
+## Sécurité et honnêteté des données
+
+- `.env` n'est pas versionné et ne doit jamais être commité.
+- Requêtes SQL paramétrées.
+- Filtrage `company_id` côté serveur.
+- Téléchargements PDF protégés contre les chemins relatifs malveillants.
+- Rate limiting Flask-Limiter.
+- Headers de sécurité HTTP.
+- Les données sont étiquetées selon leur provenance :
+  - `real` — base SQLite ou source vérifiable ;
+  - `estimated` — calcul métier/paramètre ou extraction de référence ;
+  - `simulated` — simulateur ou position de démonstration ;
+  - `unavailable` — donnée absente.
+
+Le sélecteur de rôle sans login est une facilité de démonstration. Il ne constitue pas un mécanisme de sécurité pour une mise en production réelle.
+
+---
+
+## Limites connues
+
+- Les positions géographiques des camions sont simulées.
+- Les coûts et risques de tournée sont des estimations paramétrées, pas des devis comptables.
+- Le taux exact de livraison à l'heure à 95 % de progression n'est pas toujours disponible dans les runs figés ; un proxy documenté est affiché.
+- L'authentification serveur est volontairement simple et destinée à la démonstration.
+
+---
+
+## Licence et utilisation
+
+Projet développé dans un cadre académique. Pour toute réutilisation commerciale ou adaptation importante, contacter l'auteure.
+
+---
+
+## Remerciements
+
+- **Smart Automation Technologies** — entreprise d'accueil du stage
+- **École Supérieure de Technologie de Tétouan** — encadrement académique
+- **Groq** — API LLM
+- **Volvo** — documentation technique utilisée comme référence métier
 
 ---
 
 <div align="center">
 
-*Ce projet académique a été conçu et développé dans le cadre d'un stage chez Smart Automation Technologies, axé sur les applications de l'IA pour le diagnostic proactif dans le secteur du transport.*
-
-** TruckMind — L'Intelligence au Service du Transport Intelligent **
+**TruckMind v6 — maintenance prédictive, décision opérationnelle et intelligence embarquée au service du transport.**
 
 </div>
