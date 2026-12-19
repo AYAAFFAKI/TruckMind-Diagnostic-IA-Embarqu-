@@ -3,7 +3,7 @@ const ROLE_VIEWS = {
   manager: ['dashboard','companies','fleet','drivers','employees','missions','logistics','map','scenarios','maintenance','finance','notifications','quality','ai','reports','settings'],
   maintenance: ['dashboard','fleet','map','maintenance','notifications','ai','reports','settings'],
   logistique: ['dashboard','fleet','drivers','missions','logistics','map','notifications','ai','reports','settings'],
-  finance: ['dashboard','finance','reports','ai','settings'],
+  finance: ['dashboard','finance','notifications','reports','ai','settings'],
 };
 
 const ROLE_ACCENT = {
@@ -131,7 +131,17 @@ const TM = {
     this.applySession(this.localProfile(), false);
   },
   showLogin() {
-    document.getElementById('tm-login-screen').style.display = 'flex';
+    const screen = document.getElementById('tm-login-screen');
+    const errEl = document.getElementById('login-error');
+    errEl.style.display = 'none';
+    screen.style.display = 'flex';
+    setTimeout(() => document.getElementById('login-username')?.focus(), 30);
+  },
+  closeLogin() {
+    document.getElementById('tm-login-screen').style.display = 'none';
+    document.getElementById('login-error').style.display = 'none';
+    const password = document.getElementById('login-password');
+    if (password) password.value = '';
   },
   handleAuthButton() {
     if (this.authenticated) {
@@ -141,10 +151,22 @@ const TM = {
     }
   },
   async submitLogin() {
+    if (this._loginPending) return;
     const username = document.getElementById('login-username').value.trim();
     const password = document.getElementById('login-password').value;
     const errEl = document.getElementById('login-error');
+    const submitBtn = document.getElementById('login-submit');
     errEl.style.display = 'none';
+    if (!username || !password) {
+      errEl.textContent = 'Nom d’utilisateur et mot de passe requis.';
+      errEl.style.display = 'block';
+      return;
+    }
+    this._loginPending = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Connexion…';
+    }
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -153,20 +175,34 @@ const TM = {
       });
       const json = await res.json();
       if (!res.ok) throw new Error((json.error && json.error.message) || 'Connexion échouée');
+      document.getElementById('login-username').value = '';
+      document.getElementById('login-password').value = '';
       this.applySession(json.data.user, true);
       this.navigate('dashboard');
     } catch (e) {
       errEl.textContent = e.message;
       errEl.style.display = 'block';
+    } finally {
+      this._loginPending = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Se connecter';
+      }
     }
   },
   async logout() {
+    const previousUser = this.user;
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (_) {}
     this.activeConvId = null;
     this.activeChatMessages = [];
+    if (previousUser) {
+      API.setRole(previousUser.role);
+      API.setCompany(previousUser.company_id);
+    }
     this.applyLocalProfile();
     this.navigate('dashboard');
-    this.toast('Session déconnectée — mode démonstration local actif.');
+    this.showLogin();
+    this.toast('Session déconnectée — connectez-vous ou continuez en mode démonstration.');
   },
   applySession(user, authenticated = true) {
     this.user = user;
@@ -178,8 +214,14 @@ const TM = {
     document.getElementById('tm-login-screen').style.display = 'none';
     document.getElementById('tm-session-badge').style.display = 'inline-block';
     const authBtn = document.getElementById('btn-logout');
-    authBtn.style.display = 'inline-block';
-    authBtn.textContent = authenticated ? 'Déconnexion' : 'Connexion';
+    const authLabel = document.getElementById('auth-label');
+    const authIcon = document.getElementById('auth-icon');
+    const authText = authenticated ? 'Déconnexion' : 'Connexion';
+    authBtn.style.display = 'inline-flex';
+    authBtn.title = authenticated ? 'Déconnexion de la session entreprise' : 'Connexion espace entreprise';
+    authBtn.setAttribute('aria-label', authBtn.title);
+    if (authLabel) authLabel.textContent = authText;
+    if (authIcon && window.tmIcon) authIcon.innerHTML = window.tmIcon(authenticated ? 'logout' : 'login', true);
     document.getElementById('hdr-company-name').textContent = user.company_name;
     document.getElementById('hdr-role-name').textContent = user.role;
     document.documentElement.style.setProperty('--accent-primary', ROLE_ACCENT[user.role] || '#F59E0B');
@@ -1462,6 +1504,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
     document.getElementById('tm-sidebar').classList.toggle('collapsed');
+  });
+  document.addEventListener('keydown', evt => {
+    const loginScreen = document.getElementById('tm-login-screen');
+    if (evt.key === 'Escape' && loginScreen && loginScreen.style.display !== 'none') {
+      TM.closeLogin();
+    }
   });
   document.querySelectorAll('.tm-nav-item').forEach(btn => {
     btn.addEventListener('click', () => TM.navigate(btn.dataset.view));

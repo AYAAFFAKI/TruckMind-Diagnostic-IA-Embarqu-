@@ -55,6 +55,7 @@ L'objectif est d'aider les équipes **maintenance**, **logistique**, **finance**
 - Sélecteur de rôle : **Maintenance**, **Logistique**, **Finance**, **Manager**.
 - Sélecteur d'entreprise : **Transport Atlas**, **LogiMaroc**, **TransNord**.
 - Une connexion serveur reste disponible en option pour tester l'isolation stricte par session.
+- Après une déconnexion explicite, l'écran de connexion réapparaît ; il reste possible de continuer en mode démonstration.
 
 ### 2. Dashboards adaptés au rôle
 
@@ -195,7 +196,7 @@ Les positions de la carte et les données du simulateur sont explicitement marqu
 │   │   ├── css/v6.css              # Layout et composants
 │   │   └── js/v6/                  # SPA vanilla JS (api/app/icons)
 │   ├── templates/v6.html           # Shell HTML de la SPA
-│   ├── tests/test_truckmind_v6.py  # 12 tests automatisés v6
+│   ├── tests/test_truckmind_v6.py  # 13 tests automatisés v6
 │   └── wsgi.py                     # Point d'entrée serveur
 ├── experiments/                    # Référence expérimentale figée — ne pas modifier
 ├── uploads/                        # Documents techniques source
@@ -329,7 +330,7 @@ Périmètre validé :
 - génération PDF et blocage path-traversal ;
 - comportement honnête sans clé Groq.
 
-Dernier résultat validé : **12/12 tests OK**.
+Dernier résultat validé : **13/13 tests OK**.
 
 Voir `TESTING.md` pour le détail complet, y compris les tests hérités v5.x.
 

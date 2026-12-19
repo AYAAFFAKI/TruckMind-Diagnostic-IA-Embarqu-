@@ -11,7 +11,7 @@
 | **Manager** | `atlas_manager` | `Atlas@2026!` | Toutes les vues + Scénarios Live |
 | **Maintenance** | `atlas_maintenance` | `AtlasMnt@2026!` | Dashboard, Flotte, Carte Maroc/Simulateur, Maintenance, Notifications, Assistant IA, Rapports, Paramètres |
 | **Logistique** | `atlas_logistique` | `AtlasLog@2026!` | Dashboard, Flotte, Chauffeurs, Missions, Logistique, Carte Maroc, Notifications, Assistant IA, Rapports, Paramètres |
-| **Finance** | `atlas_finance` | `AtlasFin@2026!` | Dashboard, Finance, Rapports, Assistant IA, Paramètres |
+| **Finance** | `atlas_finance` | `AtlasFin@2026!` | Dashboard, Finance, Notifications financières, Rapports, Assistant IA, Paramètres |
 
 ## 2. LogiMaroc (`logimaroc`)
 
@@ -20,7 +20,7 @@
 | **Manager** | `logi_manager` | `Logi@2026!` | Toutes les vues + Scénarios Live |
 | **Maintenance** | `logi_maintenance` | `LogiMnt@2026!` | Dashboard, Flotte, Carte Maroc/Simulateur, Maintenance, Notifications, Assistant IA, Rapports, Paramètres |
 | **Logistique** | `logi_logistique` | `LogiLog@2026!` | Dashboard, Flotte, Chauffeurs, Missions, Logistique, Carte Maroc, Notifications, Assistant IA, Rapports, Paramètres |
-| **Finance** | `logi_finance` | `LogiFin@2026!` | Dashboard, Finance, Rapports, Assistant IA, Paramètres |
+| **Finance** | `logi_finance` | `LogiFin@2026!` | Dashboard, Finance, Notifications financières, Rapports, Assistant IA, Paramètres |
 
 ## 3. TransNord (`transnord`)
 
@@ -29,4 +29,4 @@
 | **Manager** | `nord_manager` | `Nord@2026!` | Toutes les vues + Scénarios Live |
 | **Maintenance** | `nord_maintenance` | `NordMnt@2026!` | Dashboard, Flotte, Carte Maroc/Simulateur, Maintenance, Notifications, Assistant IA, Rapports, Paramètres |
 | **Logistique** | `nord_logistique` | `NordLog@2026!` | Dashboard, Flotte, Chauffeurs, Missions, Logistique, Carte Maroc, Notifications, Assistant IA, Rapports, Paramètres |
-| **Finance** | `nord_finance` | `NordFin@2026!` | Dashboard, Finance, Rapports, Assistant IA, Paramètres |
+| **Finance** | `nord_finance` | `NordFin@2026!` | Dashboard, Finance, Notifications financières, Rapports, Assistant IA, Paramètres |

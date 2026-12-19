@@ -8,7 +8,7 @@ Commande complète :
 conda run -n venvAI1 python main/tests/test_truckmind_v6.py
 ```
 
-Le fichier `main/tests/test_truckmind_v6.py` contient **12 tests** exécutés contre une base SQLite temporaire isolée. La base active n'est pas modifiée et les tests n'appellent pas réellement Groq.
+Le fichier `main/tests/test_truckmind_v6.py` contient **13 tests** exécutés contre une base SQLite temporaire isolée. La base active n'est pas modifiée et les tests n'appellent pas réellement Groq.
 
 | Test | Périmètre |
 |---|---|
@@ -24,8 +24,9 @@ Le fichier `main/tests/test_truckmind_v6.py` contient **12 tests** exécutés co
 | `test_10_vehicle_finance_sql_multitruck_pdf_and_role_notifs` | finance véhicule, SQL, PDF multi-camions et notifications par rôle |
 | `test_11_map_creates_mission_pdf_4pages_and_dtc_fallback` | création de mission carte, PDF 4 pages et fallback DTC |
 | `test_12_simulator_live_mission_persisted_and_chat_context` | trajet simulateur persisté dans `missions` + `trip_events` puis visible dans le contexte SQL du Chat IA |
+| `test_13_auth_logout_ui_and_finance_notification_access_regression` | retour à l'écran de connexion après logout, sortie démo, responsive header et accès Finance aux notifications |
 
-Résultat validé : **12/12**.
+Résultat validé : **13/13**.
 
 ## Tests hérités v5.x (référence figée)
 

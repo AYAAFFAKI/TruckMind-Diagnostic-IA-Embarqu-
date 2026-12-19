@@ -70,6 +70,8 @@ a:hover { text-decoration: underline; }
 .tm-btn.secondary:hover { border-color: var(--accent-info); }
 .tm-btn.danger { background: var(--badge-crit-bg); color: var(--accent-danger); border: 1px solid var(--accent-danger); }
 .tm-btn.sm { padding: 5px 10px; font-size: 12px; }
+.tm-auth-btn { align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.tm-auth-icon { display: inline-flex; align-items: center; }
 
 /* Cards & Grids */
 .tm-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -149,15 +151,33 @@ a:hover { text-decoration: underline; }
   .tm-header { gap: 8px; padding: 0 10px; }
   .tm-brand { min-width: 0; }
   .tm-brand > div { display: none; }
-  .tm-hdr-control .lbl, .tm-session-badge, #btn-logout { display: none !important; }
+  .tm-hdr-control .lbl, .tm-session-badge { display: none !important; }
   .tm-hdr-control .tm-select { max-width: 126px; padding: 7px 8px; }
+  .tm-auth-btn { padding: 6px 9px; }
   .tm-grid-2 { grid-template-columns: 1fr; }
   .tm-chat-layout { grid-template-columns: 1fr !important; }
 }
 
-@media (max-width: 520px) {
-  .tm-hdr-control .tm-select { max-width: 104px; font-size: 12px; }
-  .tm-header { gap: 6px; }
+@media (max-width: 640px) {
+  :root { --header-h: 96px; }
+  .tm-header {
+    height: var(--header-h); flex-wrap: wrap; align-content: center;
+    gap: 7px; padding: 7px 8px;
+  }
+  #btn-toggle-sidebar { order: 1; }
+  .tm-brand { order: 2; }
+  .tm-spacer { order: 3; }
+  .tm-notif-btn { order: 4; }
+  .tm-help-btn { order: 5; }
+  #btn-logout { order: 6; flex-shrink: 0; }
+  .tm-role-control { order: 10; }
+  .tm-company-control { order: 11; }
+  .tm-hdr-control { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .tm-hdr-control .tm-select { width: 100%; max-width: none; min-width: 0; font-size: 12px; text-overflow: ellipsis; }
+}
+
+@media (max-width: 380px) {
+  .tm-auth-label { max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Login Screen */
@@ -165,13 +185,16 @@ a:hover { text-decoration: underline; }
   position: fixed; inset: 0;
   background: radial-gradient(circle at 50% 25%, #132C44 0%, #0A1722 65%, #060E16 100%);
   z-index: 300; display: flex; align-items: center; justify-content: center;
-  padding: 20px;
+  padding: 20px; overflow-y: auto;
 }
 .tm-login-card {
+  position: relative;
+  margin: auto;
   width: 100%; max-width: 400px; background: var(--bg-2);
   border: 1px solid var(--border-1);
   border-radius: 14px; padding: 28px; box-shadow: var(--shadow);
 }
+.tm-login-close { position: absolute; top: 12px; right: 12px; }
 .tm-login-error {
   background: var(--badge-crit-bg); color: var(--accent-danger); border: 1px solid var(--accent-danger);
   border-radius: 6px; padding: 8px 12px; font-size: 12px; margin-bottom: 12px;

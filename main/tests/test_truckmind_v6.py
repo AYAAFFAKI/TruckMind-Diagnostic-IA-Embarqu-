@@ -404,6 +404,36 @@ class TruckMindV6Tests(unittest.TestCase):
         self.assertEqual(end_state["mission_statut"], "annulee")
         self.assertEqual(end_state["statut_operationnel"], "disponible")
 
+    def test_13_auth_logout_ui_and_finance_notification_access_regression(self):
+        # The login overlay must remain escapable in demo mode and must not keep
+        # a password in the DOM after it is closed or after a successful login.
+        page = self.client.get("/").data.decode("utf-8")
+        self.assertIn('id="auth-label"', page)
+        self.assertIn('data-icon="login"', page)
+        self.assertIn("Continuer en mode démonstration", page)
+        self.assertIn("TM.closeLogin()", page)
+        self.assertIn('role="dialog"', page)
+        self.assertIn('aria-modal="true"', page)
+
+        js = (MAIN_DIR / "static" / "js" / "v6" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("finance: ['dashboard','finance','notifications'", js)
+        self.assertIn("this.showLogin();", js)
+        self.assertIn("password.value = ''", js)
+        self.assertIn("evt.key === 'Escape'", js)
+
+        css = (MAIN_DIR / "static" / "css" / "v6.css").read_text(encoding="utf-8")
+        self.assertNotIn(".tm-session-badge, #btn-logout { display: none", css)
+        self.assertIn("@media (max-width: 640px)", css)
+
+        # Finance is a notification consumer (cost/fuel/penalty alerts): the backend
+        # already filters rows by role, so the SPA must not bounce finance users away
+        # from the notification centre when they click the header bell.
+        self.client.post("/api/auth/login", json={"username": "atlas_finance", "password": "AtlasFin@2026!"})
+        notifs = self.client.get("/api/notifications")
+        self.assertEqual(notifs.status_code, 200)
+        self.assertEqual(notifs.get_json()["meta"]["role"], "finance")
+        self.client.post("/api/auth/logout")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
