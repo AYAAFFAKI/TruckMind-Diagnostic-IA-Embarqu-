@@ -7,6 +7,7 @@ experiments/simulateur_v4_baseline/
 experiments/simulateur_v5_backup/
 main/data/
 main/knowledge/*.db
+main.zip
 uploads/
 experiments/data/
 experiments/knowledge/*.db

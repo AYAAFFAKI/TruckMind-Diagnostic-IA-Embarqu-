@@ -1,0 +1,42 @@
+/* TruckMind v6 — Unified Global Design Tokens */
+:root {
+  --bg-0: #0A1722;
+  --bg-1: #0E1F2F;
+  --bg-2: #14293C;
+  --bg-3: #1A334A;
+  --bg-4: #24364A;
+
+  --text-0: #F4F8FB;
+  --text-1: #9DB2C6;
+  --text-2: #FFFFFF;
+  --text-3: #6B7A8D;
+
+  --accent-primary: #F59E0B;
+  --accent-secondary: #FBBF24;
+  --accent-info: #60A5FA;
+  --accent-success: #34D399;
+  --accent-danger: #F87171;
+
+  --red: var(--accent-danger);
+  --orange: var(--accent-primary);
+  --yellow: var(--accent-secondary);
+  --green: var(--accent-success);
+  --blue: var(--accent-info);
+
+  --border-1: var(--bg-4);
+  --border-2: var(--bg-3);
+
+  --badge-crit-bg: rgba(248, 113, 113, 0.15);
+  --badge-warn-bg: rgba(251, 191, 36, 0.15);
+  --badge-info-bg: rgba(96, 165, 250, 0.15);
+  --badge-ok-bg: rgba(52, 211, 153, 0.15);
+
+  --sidebar-w: 245px;
+  --header-h: 60px;
+  --radius-card: 10px;
+  --radius-btn: 6px;
+  --transition: 200ms ease;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --font-sans: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}

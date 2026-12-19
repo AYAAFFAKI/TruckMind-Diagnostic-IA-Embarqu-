@@ -1,0 +1,21 @@
+name: truckmind-v6
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - flask>=3.0.0
+      - flask-cors>=4.0.0
+      - flask-limiter>=3.5.0
+      - python-dotenv>=1.0.0
+      - pandas>=2.0.0
+      - pyyaml>=6.0
+      - reportlab>=4.0.0
+      - pypdf>=3.17.0
+      - python-dateutil>=2.8.2
+      - groq>=0.5.0
+      - langgraph>=0.0.20
+      - chromadb>=0.4.0
+      - sentence-transformers>=2.2.0

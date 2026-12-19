@@ -1,46 +1,39 @@
 # ═══════════════════════════════════════════════════════════════════
-# TruckMind - Dependencies
+# TruckMind — dependencies (application v6 + expériences v5 figées)
 # ═══════════════════════════════════════════════════════════════════
 
-# Core Framework
+# Core Web Framework
 flask>=3.0.0
+flask-cors>=4.0.0
+flask-limiter>=3.5.0
 python-dotenv>=1.0.0
 
-# LLM & AI
+# LLM & AI / RAG
 groq>=0.5.0
 langgraph>=0.0.20
 langchain>=0.1.0
 langchain-community>=0.0.20
-
-#MLOPS
-mlflow>=3.0.0
-dagshub>=0.4.6
-
-# Vector Database & Embeddings
 chromadb>=0.4.0
 sentence-transformers>=2.2.0
 
-# Database
-sqlite3
+# MLOps (expériences v5/v5.1 figées)
+mlflow>=3.0.0
+dagshub>=0.4.6
 
-# ═══════════════════════════════════════════════════════════════════
-# SECURITY PACKAGES
-# ═══════════════════════════════════════════════════════════════════
-flask-cors>=4.0.0
-flask-limiter>=3.5.0
+# Simulateur legacy v5 (experiments/simulateur, port 8000)
+fastapi>=0.110.0
+uvicorn>=0.29.0
 
-# PDF Processing
+# Data & configuration
+pandas>=2.0.0
+pyyaml>=6.0
+
+# PDF reports
+reportlab>=4.0.0
 pypdf>=3.17.0
 
 # Utilities
 python-dateutil>=2.8.2
-# ═══════════════════════════════════════════════════════════════════
-# Simulateur + notifications (dossier experiments/simulateur)
-# ═══════════════════════════════════════════════════════════════════
-fastapi>=0.110.0
-uvicorn>=0.29.0
-pyyaml>=6.0
-python-dotenv>=1.0.0
-groq>=0.5.0
-pandas>=2.0.0
+
+# Notebooks d'évaluation (experiments/*.ipynb)
 jupyter

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TruckMind v6 — Plateforme de Gestion de Transport</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.png') }}" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/v6.css') }}">
+</head>
+<body>
+  <!-- Login Screen (strict company + role session) -->
+  <div class="tm-login-screen" id="tm-login-screen">
+    <div class="tm-login-card">
+      <div class="tm-brand" style="justify-content:center;margin-bottom:18px">
+        <img src="{{ url_for('static', filename='icon.png') }}" alt="TruckMind" style="width:42px;height:42px">
+        <div>TruckMind<small>V6 · TRANSPORT OS</small></div>
+      </div>
+      <h2 style="text-align:center;font-size:20px;margin-bottom:6px">Connexion espace entreprise</h2>
+      <p style="text-align:center;color:var(--text-1);font-size:12px;margin-bottom:18px">
+        Accès strictement isolé à votre entreprise et à votre rôle métier.
+      </p>
+      <div id="login-error" class="tm-login-error" style="display:none"></div>
+      <div class="tm-field" style="margin-bottom:12px">
+        <label for="login-username">Nom d'utilisateur</label>
+        <input class="tm-input" id="login-username" placeholder="ex: nord_finance" autocomplete="username">
+      </div>
+      <div class="tm-field" style="margin-bottom:16px">
+        <label for="login-password">Mot de passe</label>
+        <input class="tm-input" id="login-password" type="password" placeholder="••••••••" autocomplete="current-password"
+               onkeydown="if(event.key==='Enter')TM.submitLogin()">
+      </div>
+      <button class="tm-btn" style="width:100%;padding:10px" onclick="TM.submitLogin()">Se connecter</button>
+      <p style="text-align:center;color:var(--text-3);font-size:11px;margin-top:14px">
+        Comptes de démonstration disponibles dans <code>CREDENTIALS_DEMO.md</code>
+      </p>
+    </div>
+  </div>
+
+  <header class="tm-header">
+    <button class="tm-icon-btn" id="btn-toggle-sidebar" title="Menu"><span data-icon="menu"></span></button>
+    <div class="tm-brand">
+      <img src="{{ url_for('static', filename='icon.png') }}" alt="TruckMind">
+      <div>TruckMind<small>V6 · TRANSPORT OS</small></div>
+    </div>
+    <div class="tm-spacer"></div>
+    <div class="tm-session-badge" id="tm-session-badge" style="display:none">
+      <span id="hdr-company-name">—</span> · <b id="hdr-role-name">—</b>
+    </div>
+    <button class="tm-icon-btn tm-notif-btn" onclick="TM.navigate('notifications')" title="Notifications">
+      <span data-icon="notifications"></span> <span class="tm-badge-count" id="hdr-notif-badge" style="display:none">0</span>
+    </button>
+    <button class="tm-icon-btn" onclick="TM.startTour()" title="Guide interactif"><span data-icon="help"></span></button>
+    <button class="tm-btn secondary sm" id="btn-logout" onclick="TM.logout()" style="display:none">Déconnexion</button>
+  </header>
+
+  <div class="tm-shell">
+    <aside class="tm-sidebar" id="tm-sidebar">
+      <div class="tm-nav-group">Pilotage</div>
+      <button class="tm-nav-item active" data-view="dashboard"><span data-icon="dashboard"></span> Dashboard</button>
+      <button class="tm-nav-item" data-view="companies"><span data-icon="companies"></span> Entreprise</button>
+
+      <div class="tm-nav-group">Opérations</div>
+      <button class="tm-nav-item" data-view="fleet"><span data-icon="fleet"></span> Flotte</button>
+      <button class="tm-nav-item" data-view="drivers"><span data-icon="drivers"></span> Chauffeurs</button>
+      <button class="tm-nav-item" data-view="employees"><span data-icon="employees"></span> Employés</button>
+      <button class="tm-nav-item" data-view="missions"><span data-icon="missions"></span> Missions</button>
+      <button class="tm-nav-item" data-view="logistics"><span data-icon="logistics"></span> Logistique</button>
+      <button class="tm-nav-item" data-view="map"><span data-icon="map"></span> Carte Maroc</button>
+      <button class="tm-nav-item" data-view="scenarios"><span data-icon="scenarios"></span> Scénarios Live</button>
+
+      <div class="tm-nav-group">Technique & Alertes</div>
+      <button class="tm-nav-item" data-view="maintenance"><span data-icon="maintenance"></span> Maintenance</button>
+      <button class="tm-nav-item" data-view="notifications"><span data-icon="notifications"></span> Notifications</button>
+
+      <div class="tm-nav-group">Performance & IA</div>
+      <button class="tm-nav-item" data-view="finance"><span data-icon="finance"></span> Finance</button>
+      <button class="tm-nav-item" data-view="quality"><span data-icon="quality"></span> Qualité</button>
+      <button class="tm-nav-item" data-view="ai"><span data-icon="ai"></span> Assistant IA</button>
+      <button class="tm-nav-item" data-view="reports"><span data-icon="reports"></span> Rapports PDF</button>
+      <button class="tm-nav-item" data-view="settings"><span data-icon="settings"></span> Paramètres</button>
+    </aside>
+
+    <main class="tm-main" id="tm-content">
+      <div class="tm-empty">Chargement de TruckMind v6…</div>
+    </main>
+  </div>
+
+  <!-- Interactive Guided Tour Banner -->
+  <div class="tm-tour-banner" id="tm-tour-banner" style="display:none">
+    <div style="font-size:12px;color:var(--accent-primary);font-weight:700" id="tour-step-lbl">Guide interactif</div>
+    <div style="font-size:13px;margin:4px 0 10px" id="tour-step-text">—</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="tm-btn secondary sm" onclick="TM.endTour()">Fermer</button>
+      <button class="tm-btn sm" onclick="TM.nextTourStep()">Étape suivante →</button>
+    </div>
+  </div>
+
+  <!-- Generic Modal -->
+  <div class="tm-modal-backdrop" id="tm-modal">
+    <div class="tm-modal">
+      <div class="tm-modal-head">
+        <h3 id="tm-modal-title">Détails</h3>
+        <button class="tm-icon-btn" onclick="TM.closeModal()"><span data-icon="close"></span></button>
+      </div>
+      <div id="tm-modal-body"></div>
+    </div>
+  </div>
+
+  <div class="tm-toast" id="tm-toast"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="{{ url_for('static', filename='js/v6/icons.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/v6/api.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/v6/app.js') }}"></script>
+</body>
+</html>
